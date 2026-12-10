@@ -1,2 +1,5 @@
 .venv
 .idea/
+/documents/
+.DB_Store
+/__pycache/
