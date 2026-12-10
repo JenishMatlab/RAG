@@ -5,6 +5,7 @@ import time
 from logging_config import setup_logging
 from doc_loader import load_document, clean_text
 from chunking import chunk_document
+from embed import EmbeddingStore,db_congif
 
 
 setup_logging()
@@ -40,8 +41,14 @@ if __name__ == "__main__":
             overlap=150
         )
 
-        logger.info("Pipeline completed successfully")
         logger.info("Final chunk count: %d", len(chunks))
+
+        # Step 4: Embed chunks and persist them to PostgreSQL/pgvector
+        embedding_store = EmbeddingStore()
+        db_congif()
+        embedding_store.store_chunks(chunks, source=file_path)
+        logger.info("Chunk embeddings stored in PostgreSQL")
+        logger.info("Pipeline completed successfully")
 
     except Exception:
         logger.exception("RAG pipeline failed")
