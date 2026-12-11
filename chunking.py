@@ -64,7 +64,37 @@ def validate_chunks(chunks):
     return valid_chunks
 
 
-def chunk_document(text, chunk_size=1000, overlap=150):
+def get_overlap_text(text, overlap):
+    """Return the last `overlap` characters of text, starting at a word boundary."""
+    if overlap <= 0 or not text:
+        return ""
+    if len(text) <= overlap:
+        return text.strip()
+
+    tail = text[-overlap:]
+    # If the cut landed mid-word, drop the partial word at the start
+    if not text[-overlap - 1].isspace():
+        parts = tail.split(None, 1)
+        tail = parts[1] if len(parts) > 1 else ""
+    return tail.strip()
+
+
+def add_overlap(section_chunks, overlap):
+    """Prefix each chunk with the tail of the previous chunk (same section only)."""
+    if overlap <= 0 or len(section_chunks) < 2:
+        return section_chunks
+
+    result = [section_chunks[0]]
+    for previous, current in zip(section_chunks, section_chunks[1:]):
+        tail = get_overlap_text(previous, overlap)
+        result.append(f"{tail}\n\n{current}" if tail else current)
+    return result
+
+
+def chunk_document(text, chunk_size=850, overlap=150):
+
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be >= 0 and smaller than chunk_size")
 
     start_time = time.perf_counter()
 
@@ -85,6 +115,7 @@ def chunk_document(text, chunk_size=1000, overlap=150):
 
             paragraphs = re.split(r"\n\s*\n", content)
             current_chunk = ""
+            section_chunks = []
 
             for paragraph in paragraphs:
 
@@ -98,11 +129,11 @@ def chunk_document(text, chunk_size=1000, overlap=150):
                 if len(paragraph) > chunk_size and not is_table:
 
                     if current_chunk:
-                        chunks.append(current_chunk)
+                        section_chunks.append(current_chunk)
                         current_chunk = ""
 
                     pieces = split_large_text(paragraph, chunk_size)
-                    chunks.extend(pieces)
+                    section_chunks.extend(pieces)
                     continue
 
                 if len(current_chunk) + len(paragraph) + 2 <= chunk_size:
@@ -114,12 +145,15 @@ def chunk_document(text, chunk_size=1000, overlap=150):
                 else:
 
                     if current_chunk:
-                        chunks.append(current_chunk)
+                        section_chunks.append(current_chunk)
 
                     current_chunk = paragraph
 
             if current_chunk:
-                chunks.append(current_chunk)
+                section_chunks.append(current_chunk)
+
+            # Carry context across chunk boundaries inside this section
+            chunks.extend(add_overlap(section_chunks, overlap))
 
         result = [
             {
