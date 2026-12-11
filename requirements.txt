@@ -3,3 +3,4 @@ psycopg[binary]
 pgvector
 sentence-transformers
 fastapi
+uvicorn

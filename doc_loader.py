@@ -1,10 +1,10 @@
 from time import time
-
+from logging_config import setup_logging
 from docling.document_converter import DocumentConverter
 import re
 import logging
 import time
-
+setup_logging()
 logger = logging.getLogger(__name__)
 def load_document(file_path):
     start_time = time.perf_counter()

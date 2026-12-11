@@ -1,17 +1,14 @@
-import os
-import shutil
 
-from fastapi.exceptions import HTTPException
 from fastapi import File
 from fastapi import FastAPI, UploadFile
-from app.services.document_services import get_all_documents,upload_documents
+from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path
+from app.services.document_processing import process_document
 from pathlib import Path
-import shutil
 app = FastAPI(title="RAG")
-
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-DOCUMENTS_DIR = BASE_DIR / "documents"
-# Documents folder
+#
+# BASE_DIR = Path(__file__).resolve().parent.parent.parent
+# DOCUMENTS_DIR = BASE_DIR / "documents"
+# # Documents folder
 @app.get("/")
 def home():
     return {
@@ -20,11 +17,12 @@ def home():
 
 @app.get("/documents")
 def get_documents():
-    print(get_all_documents()["supported_extensions"])
     return get_all_documents()
 
 
 @app.post("/documents_upload",)
-def upload_document(document: UploadFile = File(...)):
+async def upload_document(document: UploadFile = File(...)):
     document = upload_documents(document)
-    return document
+    vector_db=process_document(_file_path(document))
+    return vector_db
+

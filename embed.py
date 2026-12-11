@@ -76,15 +76,15 @@ class EmbeddingStore:
                 len(embeddings),
                 embeddings.shape[1]
             )
-
-            for chunk, embedding in zip(chunks, embeddings):
-                logger.info(
-                    "Chunk embedded | ID: %s | Text characters: %d | "
-                    "Embedding dimensions: %d",
-                    chunk["chunk_id"],
-                    len(chunk["text"]),
-                    embedding.shape[0],
-                )
+            #
+            # for chunk, embedding in zip(chunks, embeddings):
+            #     logger.info(
+            #         "Chunk embedded | ID: %s | Text characters: %d | "
+            #         "Embedding dimensions: %d",
+            #         chunk["chunk_id"],
+            #         len(chunk["text"]),
+            #         embedding.shape[0],
+            #     )
 
             logger.info(
                 "Embedding generation latency: %.3f seconds",
