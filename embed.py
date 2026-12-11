@@ -13,7 +13,7 @@ from db_config import DB_CONFIG
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = os.getenv("MODEL_NAME")
+EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME")
 
 DB_CONFIG = DB_CONFIG
 
@@ -21,9 +21,9 @@ class EmbeddingStore:
 
     def __init__(self):
 
-        logger.info("Loading embedding model: %s", MODEL_NAME)
+        logger.info("Loading embedding model: %s", EMBEDDING_MODEL_NAME)
 
-        self.model = SentenceTransformer(MODEL_NAME,device="cpu")
+        self.model = SentenceTransformer(EMBEDDING_MODEL_NAME,device="cpu")
 
         self.dimension = self.model.get_sentence_embedding_dimension()
 

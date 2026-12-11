@@ -1,9 +1,10 @@
 
 from fastapi import File
-from fastapi import FastAPI, UploadFile
+from fastapi import FastAPI, UploadFile, Form
 from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path
 from app.services.document_processing import process_document
 from pathlib import Path
+from app.services.generation_services import generate_answer
 app = FastAPI(title="RAG")
 #
 # BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -20,9 +21,15 @@ def get_documents():
     return get_all_documents()
 
 
-@app.post("/documents_upload",)
-async def upload_document(document: UploadFile = File(...)):
+@app.post("/documents_upload")
+def upload_document(document: UploadFile = File(...)):
     document = upload_documents(document)
     vector_db=process_document(_file_path(document))
-    return vector_db
+    return "Embeddings are successfully stored"
+
+
+@app.post("/generate_answer")
+def answer(query: str = Form(...)):
+    answer=generate_answer(query=query)
+    return  answer
 
