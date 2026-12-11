@@ -4,6 +4,8 @@ from fastapi import HTTPException
 import shutil
 from logging_config import setup_logging
 import logging
+from db_config import DB_CONFIG
+import psycopg
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -60,6 +62,50 @@ def upload_documents(document):
     check_duplicate_files(document)
     save_files(document)
     return document.filename
+
+
+def delete_embeddings(source):
+    """Remove all stored chunks for a document. Returns number of rows deleted."""
+    with psycopg.connect(**DB_CONFIG) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT to_regclass('document_embeddings')")
+            if cursor.fetchone()[0] is None:
+                return 0
+            cursor.execute(
+                "DELETE FROM document_embeddings WHERE source = %s",
+                (str(source),),
+            )
+            return cursor.rowcount
+
+
+def delete_file(filename):
+    """Delete a file from the documents folder only (no DB changes)."""
+    # Block path traversal such as "../../etc/passwd"
+    if not filename or Path(filename).name != filename:
+        logger.error(f"Invalid filename: {filename}")
+        raise HTTPException(status_code=400, detail="Invalid filename")
+
+    file_path = _file_path(filename)
+    if not file_path.is_file():
+        logger.error(f"File {filename} not found")
+        raise HTTPException(status_code=404, detail="File not found")
+
+    file_path.unlink()
+    logger.info(f"Deleted file {filename}")
+    return file_path
+
+
+def delete_document(filename):
+    """Delete the file and its embeddings."""
+    file_path = _file_path(filename)
+    # Embeddings first; if this fails the file is kept and the call can be retried
+    deleted_chunks = delete_embeddings(file_path) if file_path.is_file() else 0
+    delete_file(filename)
+    logger.info(f"Deleted {filename} and {deleted_chunks} embedding chunks")
+    return {
+        "message": f"{filename} deleted",
+        "deleted_chunks": deleted_chunks,
+    }
 
 if __name__ == "__main__":
     print(upload_documents(get_all_documents()["documents"][2]))

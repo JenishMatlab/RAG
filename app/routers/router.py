@@ -1,7 +1,7 @@
 
 from fastapi import File
 from fastapi import FastAPI, UploadFile, Form
-from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path
+from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path,delete_document
 from app.services.document_processing import process_document
 from pathlib import Path
 from app.services.generation_services import generate_answer
@@ -32,4 +32,8 @@ def upload_document(document: UploadFile = File(...)):
 def answer(query: str = Form(...)):
     answer=generate_answer(query=query)
     return  answer
+
+@app.delete("/documents_delete/{filename}")
+def remove_document(filename: str):
+    return delete_document(filename)
 
