@@ -1,7 +1,7 @@
 
 from fastapi import File
 from fastapi import FastAPI, UploadFile
-from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path
+from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path,delete_document
 from app.services.document_processing import process_document
 from pathlib import Path
 app = FastAPI(title="RAG")
@@ -25,4 +25,8 @@ async def upload_document(document: UploadFile = File(...)):
     document = upload_documents(document)
     vector_db=process_document(_file_path(document))
     return vector_db
+
+@app.delete("/documents_delete/{filename}")
+def remove_document(filename: str):
+    return delete_document(filename)
 
