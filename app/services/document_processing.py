@@ -1,0 +1,26 @@
+from multipart import file_path
+
+from doc_loader import load_document,clean_text
+from chunking import chunk_document
+from embed import EmbeddingStore
+from logging_config import setup_logging
+import logging
+
+setup_logging()
+logger = logging.getLogger(__name__)
+
+def process_document(document):
+    logger.info("Processing Document: %s", document)
+    text = load_document(document)
+    logger.info("Document Processed")
+
+    cleaned_text = clean_text(text)
+    logger.info("Cleaned Text Processed")
+
+    chunks=chunk_document(cleaned_text)
+    logger.info("Chunks Processed")
+
+    embedding = EmbeddingStore()
+    embedding.store_chunks(chunks,source=str(document))
+    logger.info("Embedding Processed")
+    return "Embedding Processed"
