@@ -1,0 +1,12 @@
+
+from pathlib import Path
+import os
+
+BASE_DIR = Path(__file__).resolve().parent
+SYSTEM_PROMPT_PATH = BASE_DIR / "prompts" /"SYSTEM_PROMPT.md"
+
+
+
+def load_system_prompt():
+    with open(SYSTEM_PROMPT_PATH, "r", encoding="utf-8") as file:
+        return file.read()
