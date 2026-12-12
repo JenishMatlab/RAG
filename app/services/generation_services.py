@@ -10,6 +10,10 @@ def retrieve_chunks(query):
     return content,results
 
 def generate_answer(query):
-    content = retrieve_chunks(query)[0]
+    content,result = retrieve_chunks(query)
     generated_answer = generator(content,query)
-    return generated_answer
+    metadata = result
+    source =[item["source"] for item in metadata]
+    chunks_id =[item["chunk_id"] for item in metadata]
+    chunks = [item["content"] for item in metadata]
+    return generated_answer,source,chunks_id,content
