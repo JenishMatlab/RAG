@@ -1,18 +1,15 @@
 import logging
-import os
 import re
 import time
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
 from embed import DB_CONFIG
-from dotenv import load_dotenv
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 
 # Reciprocal Rank Fusion constant (60 is the standard value)
-RRF_K = os.getenv("RRF_K",60)
+RRF_K = 60
 
 _fts_ready = False
 
@@ -35,7 +32,7 @@ def build_tsquery(query):
     return " | ".join(unique)
 
 
-def reciprocal_rank_fusion(vector_ids, keyword_ids, k=int(RRF_K)):
+def reciprocal_rank_fusion(vector_ids, keyword_ids, k=RRF_K):
     """
     Merge two ranked lists of ids. An id ranked high in either list (or
     in both) gets a high fused score. Returns [(id, score), ...] best first.
@@ -61,6 +58,13 @@ def ensure_fts_column(conn):
             ALTER TABLE document_embeddings
             ADD COLUMN IF NOT EXISTS content_tsv tsvector
             GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
+            """
+        )
+        cursor.execute(
+            """
+            ALTER TABLE document_embeddings
+            ADD COLUMN IF NOT EXISTS page_start INTEGER,
+            ADD COLUMN IF NOT EXISTS page_end INTEGER
             """
         )
         cursor.execute(
@@ -114,7 +118,7 @@ class Retriever:
                     # 2a. Semantic candidates (cosine distance)
                     cursor.execute(
                         """
-                        SELECT id, chunk_id, source, content,
+                        SELECT id, chunk_id, source, content, page_start, page_end,
                                embedding <=> %s AS distance
                         FROM document_embeddings
                         ORDER BY embedding <=> %s
@@ -129,7 +133,7 @@ class Retriever:
                     if tsquery:
                         cursor.execute(
                             """
-                            SELECT id, chunk_id, source, content,
+                            SELECT id, chunk_id, source, content, page_start, page_end,
                                    embedding <=> %s AS distance
                             FROM document_embeddings
                             WHERE content_tsv @@ to_tsquery('english', %s)
@@ -159,7 +163,9 @@ class Retriever:
                     "chunk_id": row[1],
                     "source": row[2],
                     "content": row[3],
-                    "similarity": round(1 - row[4], 4),
+                    "page_start": row[4],
+                    "page_end": row[5],
+                    "similarity": round(1 - row[6], 4),
                     "score": round(score, 5),
                     "vector_rank": (
                         vector_ids.index(item_id) + 1

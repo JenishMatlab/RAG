@@ -1,0 +1,458 @@
+{
+  "meta": {
+    "description": "Gold evaluation set for the RAG over three scanned property documents. 'source' and 'ground_truth_chunks' say where the answer is found. Ground-truth chunk text is verbatim from OCR of the PDFs (whitespace normalised, headers/footers removed).",
+    "documents": [
+      "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf"
+    ],
+    "num_questions": 20
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "question": "What is the yearly rent under the UCL Second Floor lease, and from when does it apply?",
+      "reference_answer": "From the Rent Commencement Date, 20 June 2016, the yearly rent is £423,225.00 (four hundred and twenty three thousand two hundred and twenty five pounds) until the First Review Date, and thereafter as determined under the rent review provisions of the Fifth Schedule. Until the Rent Commencement Date the rent is a peppercorn (if demanded).",
+      "key_points": [
+        "Yearly rent is £423,225.00",
+        "Rent Commencement Date is 20 June 2016",
+        "Rent is a peppercorn (if demanded) until the Rent Commencement Date",
+        "After the First Review Date the rent is determined under the Fifth Schedule"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 5,
+          "text": "The Yearly Rent per annum Until the Rent Commencement Date the rent of a peppercorn (if demanded) and with effect from the Rent Commencement Date the Rent of £423,225.00 (FOUR HUNDRED AND TWENTY THREE THOUSAND TWO HUNDRED AND TWENTY FIVE POUNDS) until the First Review Date and thereafter as determined by the provisions of the Fifth Schedule; Rent Commencement Date 20 June 2016"
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "easy"
+    },
+    {
+      "id": "q02",
+      "question": "When is the rent reviewed under the UCL lease, and how is the new rent worked out?",
+      "reference_answer": "The rent is reviewed on the Review Dates, 13 February 2020 and 13 February 2025. At each review the Yearly Rent becomes the greater of (a) the rent payable immediately before the Review Date (ignoring any abatement or suspension) and (b) the open market rent agreed or determined under the Fifth Schedule, so the rent can never go down on review.",
+      "key_points": [
+        "Review dates are 13 February 2020 and 13 February 2025",
+        "New rent is the greater of the previous rent and the open market rent",
+        "Review is upward-only: the rent cannot fall",
+        "Open market rent may be agreed between landlord and tenant or determined by the Surveyor"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 5,
+          "text": "Rent Review Dates The 13th day of February 2020 and the 13th day of February 2025"
+        },
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 36,
+          "text": "2. The amount of Yearly Rent shall be reviewed on each Review Date to equal: (a) the Yearly Rent payable immediately before the relevant Review Date (or which would then be payable but for any abatement or suspension of the Yearly Rent or restriction on the right to collect it) or, if greater; (b) the open market rent agreed or determined pursuant to this clause."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q03",
+      "question": "If the landlord and tenant cannot agree the reviewed rent, who decides it and in what capacity, and how is that person appointed?",
+      "reference_answer": "The open market rent is determined by an independent valuer (the Surveyor) who must be a Member or Fellow of the Royal Institution of Chartered Surveyors. The parties can agree on the Surveyor, failing which either may apply to the President of the RICS, but not earlier than three months before the Review Date. The Surveyor acts as an expert and not as an arbitrator, must give a written decision with reasons, and the decision is final and binding absent manifest error or fraud.",
+      "key_points": [
+        "Determined by an independent valuer (the Surveyor), a Member or Fellow of RICS",
+        "Parties may agree the appointment; otherwise application is made to the President of the RICS",
+        "Application to the President may not be made earlier than three months before the Review Date",
+        "Surveyor acts as an expert, not an arbitrator",
+        "Decision is in writing with reasons and is final and binding absent manifest error or fraud"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 38,
+          "text": "7. The Surveyor shall be an independent valuer who is a Member or Fellow of the Royal Institution of Chartered Surveyors. The Landlord and the Tenant may, by agreement, appoint the Surveyor at any time before either of them applies to the President for the Surveyor to be appointed. Any application to the President may not be made earlier than three months before the relevant Review Date. 8. The Surveyor shall act as an expert and not as an arbitrator. The Surveyor shall determine the open market rent. The Surveyor's decision shall be given in writing, and the Surveyor shall provide reasons for any determination. The Surveyor's written decision on the matters referred to him shall be final and binding in the absence of manifest error or fraud."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q04",
+      "question": "What interest is payable on late rent under the UCL lease, and when does it start to apply?",
+      "reference_answer": "If rent (whether formally demanded or not) or any other money due from the Tenant is unpaid for twenty one days after the due date, the Tenant must on demand pay interest on the unpaid sum from the due date until payment (before or after judgment) at 4% per annum above the base rate of HSBC Bank plc (or another London clearing bank nominated by the Landlord).",
+      "key_points": [
+        "Interest applies if unpaid for 21 days after the due date",
+        "Rate is 4% per annum above HSBC Bank plc base rate",
+        "Another London clearing bank can be nominated by the Landlord",
+        "Interest runs from the due date until payment, before or after judgment"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 19,
+          "text": "(29) Interest_on overdue payments IF and so often as any rent (whether formally demanded or not) or any other money due from the Tenant under the provisions of this Lease shall be unpaid for twenty one days after the due date on demand by the Landlord to pay interest on such unpaid rent and other unpaid moneys (other than on interest payable under this subclause) from the due date until payment (whether before or after judgment) at the rate of four per centum per annum above the base rate of HSBC Bank plc (or such other London clearing bank as the Landlord may from time to time nominate) in force at the due date or such rate as shall at the due date be equivalent thereto"
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q05",
+      "question": "Under what conditions can the tenant assign the UCL lease, and in what circumstances can the landlord refuse consent?",
+      "reference_answer": "The tenant may assign the whole of the premises only with the landlord's prior written consent, not to be unreasonably withheld or delayed. It cannot assign part only and cannot assign the lease more than once. The landlord may make consent subject to conditions: that the assignor gives an authorised guarantee agreement, and where reasonably required a guarantee from a person of acceptable standing. The landlord may refuse consent if the rent is outstanding or there is an unremedied material breach, if the assignee is not of sufficient financial standing in the landlord's reasonable opinion, or if the assignee is a group company of the tenant and UCL does not stand as guarantor.",
+      "key_points": [
+        "Prior written consent of the landlord is needed, not to be unreasonably withheld or delayed",
+        "No assignment of part only and no more than one assignment of the lease",
+        "Landlord may require an authorised guarantee agreement and, where reasonably required, a guarantor",
+        "May refuse if annual rent is outstanding or there is an unremedied material breach",
+        "May refuse if the assignee lacks sufficient financial standing or is a group company without UCL as guarantor"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 16,
+          "text": "(22) Assignment and underletting (a) (i) NOT at any time during the said term to assign the whole of the demised premises to any person or company save with the prior written consent of the Landlord which shall not be unreasonably withheld or delayed (ii) The Tenant shall not assign part only of this Lease and further shall not assign this lease on more than one occassion (iii) The Landlord and the Tenant agree that for the purposes of section 19(1A) of the Landlord and Tenant Act 1927 the Landlord may give its consent to an assignment subject to the following conditions: (a) that the assignor enters into an authorised guarantee agreement in the form of the agreement set out in the Annex to this Lease (b) Where reasonably required that a person of standing reasonably acceptable to the Landlord enters into a guarantee and indemnity of the tenants covenants in this lease (c) The Landlord and the Tenant agree that for the purposes of section 49(1A) of the Landlord and Tenant Act 1927 the Landlord may refuse its consent to an assignment if any of the following circumstances exist at the date of the Tenant’s application for consent to assign this lease: (a) the annual rent due under this Lease is outstanding or there is material breach of covenant by the Tenant that has not been remedied; or (b) in the Landlord’s reasonable opinion the assignee is not of sufficient financial standing to enable it to comply with the Tenant’s covenants and conditions contained in this Lease. (c) The assignee and the Tenant are group companies within the meaning of Section 42 of the LTA Act 1954 and the Tenant (here meaning University College London (RC000631) does not stand as Guarantor for the Assignee (d) Nothing in this clause shall prevent the Landlord from giving consent subject to any other reasonable condition, nor from refusing consent to an assignment in any other circumstance where it is reasonable to do so."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q06",
+      "question": "What are the rules for underletting under the UCL lease?",
+      "reference_answer": "The tenant must not underlet or part with possession of the whole of the premises, or create a permitted underletting, without the landlord's written consent obtained within six months before, not to be unreasonably withheld or delayed. A permitted underletting is only of a unit of accommodation (a self-contained part of the office accommodation). While the tenant occupies part of the premises it may underlet a unit to no more than one underlessee at any one time; if it occupies no part it may underlet the whole only. Underlettings must exclude sections 24 to 28 of the Landlord and Tenant Act 1954 and must not be granted for a fine or premium or at less than the open market rent.",
+      "key_points": [
+        "Landlord's written consent is required within six months before the underletting, not unreasonably withheld or delayed",
+        "A permitted underletting is only of a unit of accommodation, a self-contained part of the office accommodation",
+        "Only one underlessee at any one time while the tenant occupies part; the whole may be underlet only if the tenant occupies none",
+        "Sections 24 to 28 of the Landlord and Tenant Act 1954 must be excluded",
+        "No underletting at a fine or premium or at less than open market rent"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 17,
+          "text": "(c) NOT to underlet or part with the possession of the whole of the demised premises or to create a permitted underletting without having obtained within six months prior thereto the consent in writing of the Landlord (which consent shall not be unreasonably withheld or delayed) (d) NOTWITHSTANDING anything herein contained not to create or permit the creation of any interest derived out of the term hereby granted howsoever remote or inferior upon the payment of a fine or premium or at a rent less than the open market rent which is then reasonably obtainable on the open market without taking a fine or premium of the premises thereby demised"
+        },
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 17,
+          "text": "(e) WITHOUT prejudice to sub-clause (c) above not to create a permitted underletting save in accordance with the following provisions:- (i) whilst the Tenant hereunder is in occupation of part of the demised premises the Tenant may underlet a unit of accommodation (whether separately or otherwise) to no more than one underlessee at any one time (ii) if the Tenant hereunder shall not occupy any part of the demised premises then the Tenant may underlet the whole of the demised premises only (f) WITHOUT prejudice to the foregoing provision of this sub-clause (22) not to underlet the whole of the demised premises or a unit of accommodation save:- (i) upon terms which contain an agreement between the parties to such under letting that the provisions of Sections 24 to 28 of the Landlord and Tenant Act 1954 shall not apply to the tenancy thereby created (ii) where the Landlord's written approval has been obtained within six months prior to the completion thereof"
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q07",
+      "question": "In what situations can the landlord re-enter the premises and end the UCL lease?",
+      "reference_answer": "The landlord may re-enter and the lease ends if the rent (or any part of it) is unpaid for twenty one days after becoming payable, whether formally demanded or not, if any tenant covenant is not performed or observed, or if a Terminating Event occurs. Terminating Events include bankruptcy steps for an individual, and for a company a winding-up petition, resolution or order, appointment of an administrative receiver, or an administration petition or order. For any person they include an arrangement with creditors, appointment of a receiver, enforcement of security, or distress or execution on assets. A company may take such steps for a reconstruction or amalgamation not involving a reduction in capital. Re-entry does not affect rights of action for earlier breaches.",
+      "key_points": [
+        "Rent unpaid for 21 days after becoming payable",
+        "Breach of any tenant covenant",
+        "A Terminating Event such as bankruptcy, winding up, administration or receivership",
+        "Exception for reconstruction or amalgamation not involving a reduction in capital",
+        "Re-entry is without prejudice to action for earlier breaches"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 23,
+          "text": "(5) Re-entry IF the rents hereby reserved or any part thereof shall at any times be unpaid for twenty one days after becoming payable (whether formally demanded or not) or if any of the covenants on the part of the Tenant herein contained shall not be performed or observed .or if there occurs in relation to the Tenant (or where the Tenant comprises more than one person there occurs in relation to any of such persons) a Terminating Event (as defined in Clause 4(6)) then and in any such case it shall be lawful for the Landlord at any time thereafter to re-enter upon the demised premises or any part thereof in the name of the whole and thereupon this demise shall absolutely determine but without prejudice to the right of action in respect of any antecedent breach of any of the covenants herein contained"
+        },
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 23,
+          "text": "(6) Terminating Events FOR the purposes of Clause 4(5) “Terminating Event” means any of the following:- (i) in relation to an individual: (a) the individual failing to pay a debt or debts which is or are in the aggregate equal to or in excess of the bankruptcy level from time to time and a statutory demand in respect thereof having been neither complied with nor set aside. (b) the presentation of a bankruptcy petition in respect of the individual. (c) the appointment of an interim receiver in respect of the individual's property or any of it (d) the making of a bankruptcy order in respect of the individual. (ii) in relation to a company: (a) the presentation of a petition for the winding up of the company (b) the passing of a resolution to wind up the company (c) the making of a winding up order in relation to the company (d) the appointment of an administrative receiver (e) the presentation of a petition for the making of an administration order in respect of the company (f) the making of an administration order in respect of the company PROVIDED HOWEVER that the Tenant may do all or any of the above for the purposes of reconstruction or amalgamation not involving a reduction in capital (iii) in relation to any person (whether an individual or a company):- (a) the person entering into any agreement or making any arrangement with creditors for liquidation of the person's debts by composition or otherwise (b) the appointment of a receiver in respect of any of the person's assets (c) any steps being taken to enforce any security over the person's property or to repossess goods in the person's possession under any hire purchase agreement (d) any distress or execution being levied on any of the person's assets"
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q08",
+      "question": "How can the tenant exercise the break clause in the UCL lease and what conditions apply?",
+      "reference_answer": "The tenant may terminate the lease by serving a Break Notice on the landlord at least 6 months before the Break Date. The notice is of no effect if at the Break Date any part of the Yearly Rent (or VAT on it) that was due has not been paid, or if vacant possession of the whole of the Property is not given. Termination does not affect other rights or remedies for earlier breaches, and the landlord must repay within ten days after the Break Date any rent paid for a period after it.",
+      "key_points": [
+        "Break Notice must be served at least 6 months before the Break Date",
+        "Notice is ineffective if any Yearly Rent or VAT due has not been paid",
+        "Notice is ineffective if vacant possession of the whole Property is not given",
+        "Termination does not affect rights for earlier breaches",
+        "Landlord must repay rent paid for the period after the Break Date within ten days"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 26,
+          "text": "6. Break Clause Definitions Break Date: [% day of Gh 202657 Break Notice: written notice to terminate this lease on the Break Date specifying the Break Date 7.1 Exercise of Break The Tenant may terminate this lease by serving a Break Notice on the Landlord at least 6 months before the Break Date 7.2 Conditions A Break Notice served by the Tenant shall be of no effect if, at the Break Date: (a) the Tenant has not paid any part of the Yearly Rent, or any VAT in respect of it, which was due to have been paid; or (b) vacant possession of the whole of the Property is not given. 7.3 Termination 6.3.1 Subject to clause 2, following service of a Break Notice this lease shall terminate on the Break Date. 6.3.2 Termination of this lease on the Break Date shall not affect any other right or remedy that either party may have in relation to any earlier breach of this lease. 6.3.3 The Landlord shall within ten days after the Break Date repay the Tenant any rents paid by the Tenant in respect of a period after the Break Date."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q09",
+      "question": "How can the tenant dispute the service charge certificate or estimate under the UCL lease?",
+      "reference_answer": "The tenant must give written notice to the landlord stating the basis of its objection within twenty eight days of receiving the Certificate or statement of Estimated Service Cost, time being of the essence. If landlord and tenant have not agreed within two months of the notice, either may apply and the matter is determined by Counsel of at least ten years' call acting as an arbitrator under the Arbitration Act 1996, appointed by agreement or otherwise by the President of the Law Society. Pending settlement the tenant may withhold the payment demanded (provided notice was given in time) but must pay any sum due within fourteen days of the arbitrator's decision.",
+      "key_points": [
+        "Written notice of objection within 28 days of receipt, time of the essence",
+        "If no agreement within two months, determined by Counsel of at least ten years' call acting as arbitrator",
+        "Appointed by agreement or by the President of the Law Society",
+        "Tenant may withhold the disputed payment pending settlement if notice was given in time",
+        "Any sum found due must be paid within fourteen days of the decision"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 32,
+          "text": "(1) Without prejudice to paragraph 3(3) of Part | of this Schedule if the Tenant wishes to dispute the contents of any Certificate or of any statement of Estimated Service Cost the Tenant shall within twenty eight days of receipt of the relevant Certificate or statement of Estimated Service Cost (time being of the essence for this purpose) give notice in writing to the Landlord stating the basis of the Tenant's objection thereto (2) If within two months of the date of any such notice the Landlord and the Tenant have not reached agreement as to the sum due to the Landlord the matter shall upon the application of either of them be determined by Counsel of at least ten years' call (such Counsel being hereinafter called \"the Arbitrator\") who shall act as an arbitrator in accordance with the Arbitration Act 1996 and shall be appointed by agreement between the Landlord and the Tenant or failing such agreement on -the application of either the Landlord or the Tenant by the President of the Law Society and the fees of the Arbitrator shall be borne as directed by him (3) Pending settlement of the dispute the Tenant shall provided notice has been given to the Landlord in accordance with paragraph 7(1) above be entitled to withhold any payment demanded as aforesaid but within fourteen days of determination by the Arbitrator shall pay to the Landlord any moneys then due to the Landlord in accordance with the Arbitrator's decision"
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q10",
+      "question": "Who pays for insurance of the building under the UCL lease, and what must the landlord insure against?",
+      "reference_answer": "The tenant pays on demand a fair proportion of the gross cost of the premium (before any discount or commission) for insuring the Building for its full reinstatement cost against the Insured Risks and for public liability cover on the common parts, together with the cost of insuring at least three years' loss of rent. The landlord covenants to keep the Building and Common Parts insured for full reinstatement value against fire, explosion, lightning, aircraft, riots, civil commotion, terrorism (if available at normal commercial rates), labour disturbances, malicious damage, earthquake, storm, tempest, flood, bursting or leaking of water tanks, apparatus and pipes, impact, and any other risk reasonably required by the landlord.",
+      "key_points": [
+        "Tenant pays a fair proportion of the gross insurance premium on demand",
+        "Cover includes loss of rent for not less than three years",
+        "Landlord must insure the Building and Common Parts for full reinstatement value",
+        "Insured risks include fire, explosion, lightning, flood, storm, malicious damage and terrorism (if available at normal commercial rates)"
+      ],
+      "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 8,
+          "text": "AND THIRDLY on demand a fair proportion of the gross cost of the premium before any discount or commission for: (a) the insurance of the Building for its full reinstatement cost (taking inflation of the building costs into account) against loss or damage by or in consequence of the Insured Risks, including costs of demolition, site clearance, site protection and shoring up, professionals’ and statutory fees and incidental expenses, the cost of any work which may be required under any law and VAT in respect of all those costs, fees and expenses; and (b) public liability insurance in relation to the common parts; together with the amount which the Landlord properly spends on effecting and maintaining insurance against not less than three years’ loss of the rents firstly and secondly reserved by this Lease having regard to the potential increases of rent pursuant to the Fifth Schedule and with any addition to the amount insured as the Landlord may reasonably decide in respect of VAT and any insurance premium tax payable on the above."
+        },
+        {
+          "source": "2015.02.13 - UCL - 2nd Floor - Lease.pdf",
+          "page": 21,
+          "text": "(3) Insurance TO keep the Building and the Common Parts (as in Part 1 of the Third Schedule hereto defined) insured (subject to such exclusions and limitations as are properly imposed by the insurers who shall be of good repute) against loss or damage by fire explosion lightning aircraft riots civil commotion terrorism (if such cover is available at normal commercial rates) labour disturbances malicious damage earthquake storm tempest flood bursting overflowing discharging or leaking of water tanks apparatus and pipes and impact and any other risk reasonably required by the Landlord in some insurance office of good repute in a sum which represents the full reinstatement value thereof"
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q11",
+      "question": "Who are the parties to the Puig Deed of Variation and which premises does it relate to?",
+      "reference_answer": "The Landlord is Epic (General Partner Russell Square) Limited together with Epic Nominees (Russell Square) Limited, and the Tenant is Puig UK Limited. The deed, dated 23 April 2020, relates to the Fifth Floor, Russell Square House, 10-12 Russell Square, London WC1B 5EH.",
+      "key_points": [
+        "Landlord: Epic (General Partner Russell Square) Limited and Epic Nominees (Russell Square) Limited",
+        "Tenant: Puig UK Limited",
+        "Premises: Fifth Floor, Russell Square House, 10-12 Russell Square, London WC1B 5EH",
+        "Deed is dated 23 April 2020"
+      ],
+      "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+          "page": 2,
+          "text": "(1) EPIC (GENERAL PARTNER RUSSELL SQUARE) LIMITED incorporated and registered in England and Wales with company number 5044468 whose registered office is at Gable House, 239 Regents Park Road, London N3 3LF and EPIC NOMINEES (RUSSELL SQUARE) LIMITED incorporated and registered in England and Wales with company number 5084754 whose registered office is at Gable House, 239 Regents Park Road, London N3 3LF (Landlord) (2) PUIG UK LIMITED incorporated and registered in England and Wales with company number 01087743 whose registered office is at Fifth Floor Russell Square House, 10-12 Russell Square, London, WC1B 5EH (Tenant)"
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "easy"
+    },
+    {
+      "id": "q12",
+      "question": "Which clause of the original lease does the Deed of Variation delete?",
+      "reference_answer": "Clause 6 of the Lease is deleted in its entirety and no longer has any effect.",
+      "key_points": [
+        "Clause 6 of the Lease is deleted",
+        "It is deleted in its entirety and has no further effect"
+      ],
+      "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+          "page": 6,
+          "text": "1. Deletion of existing clause Clause 6 of the Lease shall be deleted in its entirety and shall no longer be of any effect."
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "easy"
+    },
+    {
+      "id": "q13",
+      "question": "What rent does Puig UK pay under the varied lease, and is there a rent-free period?",
+      "reference_answer": "The yearly rent is a peppercorn (if demanded) until the Rent Commencement Date; from then until 24 March 2020 it is £504,512.00 a year. From 25 March 2020 until 28 September 2020 the rent is a peppercorn (if demanded), which acts as a rent-free period. From 29 September 2020 until the Rent Review Date it is again £504,512.00 a year, and thereafter as determined under the Fifth Schedule.",
+      "key_points": [
+        "Annual rent is £504,512.00",
+        "Peppercorn rent from 25 March 2020 until 28 September 2020",
+        "£504,512.00 again from 29 September 2020 until the Rent Review Date",
+        "Thereafter rent is determined under the Fifth Schedule"
+      ],
+      "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+          "page": 6,
+          "text": "2. Replacement of existing definition The definition of The Yearly Rent in the Additional Particulars of the Lease shall be deleted and replaced with the following definition: Until the Rent Commencement Date the rent of a peppercorn (if demanded). From the Rent Commencement Date until 24 March 2020 the annual rent of £504,512.00 (FIVE HUNDRED AND FOUR THOUSAND FIVE HUNDRED AND TWELVE POUNDS). From 25 March 2020 until 28 September 2020 the rent of a peppercorn (if demanded). From 29 September 2020 until the Rent Review Date the annual rent of £504,512.00 (FIVE HUNDRED AND FOUR THOUSAND FIVE HUNDRED AND TWELVE POUNDS) and thereafter as determined by the provisions of the Fifth Schedule"
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q14",
+      "question": "What must happen to register the Puig Deed of Variation at HM Land Registry, and against which titles?",
+      "reference_answer": "After the deed is completed the Landlord must apply to register it at HM Land Registry against the Tenant's registered title number NGL966301 and the Landlord's registered title number NGL737257. The Tenant must use all reasonable endeavours to assist the Landlord with any requisitions raised by HM Land Registry.",
+      "key_points": [
+        "Landlord applies to register the deed after completion",
+        "Against Tenant's title number NGL966301",
+        "Against Landlord's title number NGL737257",
+        "Tenant must use all reasonable endeavours to help with Land Registry requisitions"
+      ],
+      "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+          "page": 4,
+          "text": "4. Registration of this deed 41 Application for registration Following the completion of this deed, the Landlord shall apply to register this deed at HM Land Registry against the Tenant's registered title number NGL966301 and the Landlord's registered title number NGL737257. 4.2 Requisitions The Tenant shall use all reasonable endeavours to assist the Landlord with any requisitions raised by HM Land Registry in connection with the application for registration of this deed."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q15",
+      "question": "Who pays the costs of the Puig Deed of Variation, and which law and courts govern it?",
+      "reference_answer": "Each party bears its own costs of preparing, negotiating and completing the deed. It is governed by the law of England and Wales, and the courts of England and Wales have exclusive jurisdiction over any dispute or claim arising out of it.",
+      "key_points": [
+        "Each party bears its own costs",
+        "Governed by the law of England and Wales",
+        "Courts of England and Wales have exclusive jurisdiction"
+      ],
+      "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2020.04.23 - 5th Fl, RSH - Puig Deed of Variation - Signed by Both Parties.pdf",
+          "page": 4,
+          "text": "5. Costs Each party shall bear their own costs in relation to the preparation, negotiation and completion of this deed. 6. Governing law This deed and any dispute or claim arising out of or in connection with it or its subject matter or formation (including non-contractual disputes or claims) shall be governed by and construed in accordance with the law of England and Wales. ts Jurisdiction Each party irrevocably agrees that the courts of England and Wales shall have exclusive jurisdiction to settle any dispute or claim arising out of or in connection with this deed or its subject matter or formation (including non-contractual disputes or claims)."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "easy"
+    },
+    {
+      "id": "q16",
+      "question": "Who are the parties to the Licence to Underlet for Part Seventh Floor, and what role does each play?",
+      "reference_answer": "The Landlord is Epic (General Partner Russell Square) Limited and Epic Nominees (Russell Square) Limited. The Tenant is Securitas Security Services (UK) Limited, which intends to grant the underlease. The Undertenant is International Copyright Enterprise Services Limited.",
+      "key_points": [
+        "Landlord: Epic (General Partner Russell Square) Limited and Epic Nominees (Russell Square) Limited",
+        "Tenant: Securitas Security Services (UK) Limited",
+        "Undertenant: International Copyright Enterprise Services Limited"
+      ],
+      "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 2,
+          "text": "(1) EPIC (GENERAL PARTNER RUSSELL SQUARE) LIMITED (company registration number 5044468) and EPIC NOMINEES (RUSSELL SQUARE) LIMITED (company registration number 5084754) both of Gable House, 239 Regents Park Road, London N3 3LF (Landlord) (2) SECURITAS SECURITY SERVICES (UK) LIMITED incorporated and registered in England and Wales with company number 01146486 whose registered office is at 24 Old Queen Street, London, SW1H 9HP (Tenant) (3) INTERNATIONAL COPYRIGHT ENTERPRISE SERVICES LIMITED incorporated and registered in England and Wales with company number 08983089 whose registered office is at 2 Pancras Square, London, N1C 4AG (Undertenant)"
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "easy"
+    },
+    {
+      "id": "q17",
+      "question": "How long is the landlord's consent to underlet valid, and what happens if it expires before the underlease is completed?",
+      "reference_answer": "The consent is valid for three months from and including the date of the licence. If it ceases to be valid before the underlease is completed, all the other terms of the licence (except the consent clause itself) remain in force.",
+      "key_points": [
+        "Consent is valid for three months from and including the date of the licence",
+        "If consent expires before completion of the underlease the rest of the licence terms remain in force",
+        "The consent clause itself is the exception"
+      ],
+      "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 4,
+          "text": "2.2 This consent given by clause 2,4 is valid for three months from and including the date of this licence. If that consent ceases to be valid before the Underlease is completed, all the terms of this licence (except clause 2:4) shall remain in force."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q18",
+      "question": "What must be done before the underlease is completed under the Licence to Underlet?",
+      "reference_answer": "Before the underlease is completed (or, if earlier, before the Undertenant becomes contractually bound to take it), the Deed of Variation must be completed, the Tenant must serve a notice on the Undertenant under section 38A(3)(a) of the Landlord and Tenant Act 1954, and the Undertenant must make a declaration or statutory declaration under section 38A(3)(b). The Undertenant also must not occupy the property before the underlease is granted.",
+      "key_points": [
+        "The Deed of Variation must be completed first",
+        "Tenant serves a section 38A(3)(a) LTA 1954 notice on the Undertenant",
+        "Undertenant makes a declaration or statutory declaration under section 38A(3)(b)",
+        "Undertenant must not occupy before the underlease is granted"
+      ],
+      "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 4,
+          "text": "2.6 The Deed of Variation shall be completed prior to completion of the Underlease."
+        },
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 5,
+          "text": "3.4 Before the Underlease is completed (or, if earlier, before the Undertenant becomes contractually bound to take the Underlease): (a) The Deed of Variation shall be completed. (b) the Tenant shall serve a notice on the Undertenant, as required by section 38A(3)(a) of the LTA 1954, applying to the tenancy to be created by the Underlease; and (c) the Undertenant shall make a declaration or statutory declaration relating to the tenancy to be created by the Underlease in accordance with the requirements of section 38A(3)(b) of the LTA 1954 . 3.2 The Undertenant shall not occupy, and the Tenant shall not allow the Undertenant to occupy, the Underlet Property or any part of it before the Underlease is granted."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "hard"
+    },
+    {
+      "id": "q19",
+      "question": "What must the Tenant do within one month after the underlease is granted under the Licence to Underlet?",
+      "reference_answer": "Within one month after the grant of the underlease the Tenant must notify the Landlord of the grant, send the Landlord a certified copy of the underlease together with certified copies of the notice and the declaration or statutory declaration, and pay the Landlord's registration fee of £50.00 plus VAT.",
+      "key_points": [
+        "Notify the Landlord of the grant",
+        "Send a certified copy of the underlease with certified copies of the notice and declaration",
+        "Pay the Landlord's registration fee of £50.00 plus VAT"
+      ],
+      "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 5,
+          "text": "3.3. Within one month after the grant of the Underlease, the Tenant shall: (a) notify the Landlord of the grant; (b) send the Landlord a certified copy of the Underlease together with certified copies of the notice and declaration or statutory declaration referred to in clause 84; and (c) pay the Landlord's registration fee of £50.00 plus value added tax."
+        }
+      ],
+      "category": "multi-clause",
+      "difficulty": "medium"
+    },
+    {
+      "id": "q20",
+      "question": "What is the maximum amount of the Landlord's costs that the Tenant has to pay under the Licence to Underlet?",
+      "reference_answer": "On completion the Tenant pays the reasonable costs and disbursements of the Landlord, its solicitors and its managing agents in connection with the licence up to a maximum of £1,800 plus VAT (where that VAT is irrecoverable by the Landlord). The obligation extends to costs assessed on a full indemnity basis, and to VAT on them except to the extent the Landlord can recover it.",
+      "key_points": [
+        "Tenant pays the Landlord's reasonable costs, including solicitors and managing agents",
+        "Capped at £1,800 plus VAT",
+        "VAT is payable only where irrecoverable by the Landlord",
+        "Extends to costs assessed on a full indemnity basis"
+      ],
+      "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+      "ground_truth_chunks": [
+        {
+          "source": "2021.03.05 - Part 7th Fl, RSH - Licence to Underlet.pdf",
+          "page": 6,
+          "text": "On completion of this licence the Tenant shall pay the reasonable costs and disbursements of the Landlord, its solicitors and its managing agents in connection with this licence up to a maximum of £1,800 plus VAT (where such VAT is irrecoverable by the Landlord). This obligation extends to costs and disbursements assessed on a full indemnity basis and to any value added tax in respect of those costs and disbursements except to the extent that the Landlord is able to recover such value added tax."
+        }
+      ],
+      "category": "lookup",
+      "difficulty": "medium"
+    }
+  ]
+}

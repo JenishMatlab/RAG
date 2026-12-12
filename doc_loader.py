@@ -1,4 +1,3 @@
-
 import logging
 import re
 import time
@@ -50,12 +49,18 @@ def create_converter():
 converter = create_converter()
 
 
-def load_document(file_path):
+def load_document(file_path, page_markers=False):
+    """
+    Convert a PDF to Markdown text.
+    page_markers=True puts a <!--page:N--> marker at the start of every page so the
+    chunker can record which page(s) each chunk came from.
+    """
     start_time = time.perf_counter()
 
     try:
         file_path = str(file_path)
 
+        logger.info("Starting PDF processing: %s", file_path)
 
         # Process the entire PDF
         result = converter.convert(file_path)
@@ -63,7 +68,15 @@ def load_document(file_path):
         document = result.document
 
         # Export extracted content as Markdown
-        content = document.export_to_markdown()
+        if page_markers:
+            # Export page by page and mark where each page starts
+            parts = []
+            for page_no in sorted(document.pages):
+                page_md = document.export_to_markdown(page_no=page_no)
+                parts.append(f"<!--page:{page_no}-->\n\n{page_md}")
+            content = "\n\n".join(parts)
+        else:
+            content = document.export_to_markdown()
 
         logger.info("Total pages processed: %d", len(document.pages))
         logger.info("Tables detected: %d", len(document.tables))
