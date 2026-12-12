@@ -56,7 +56,6 @@ def load_document(file_path):
     try:
         file_path = str(file_path)
 
-        logger.info("Starting PDF processing: %s", file_path)
 
         # Process the entire PDF
         result = converter.convert(file_path)

@@ -1,15 +1,16 @@
 
 from fastapi import File
-from fastapi import FastAPI, UploadFile, Form
-from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path,delete_document
+from fastapi import FastAPI, UploadFile, Form, HTTPException
+from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path,delete_document,check_db_connection
 from app.services.document_processing import process_document
 from pathlib import Path
 from app.services.generation_services import generate_answer
+import logging
+from logging_config import setup_logging
+
+setup_logging()
+logger = logging.getLogger(__name__)
 app = FastAPI(title="RAG")
-#
-# BASE_DIR = Path(__file__).resolve().parent.parent.parent
-# DOCUMENTS_DIR = BASE_DIR / "documents"
-# # Documents folder
 @app.get("/")
 def home():
     return {
@@ -18,22 +19,39 @@ def home():
 
 @app.get("/documents")
 def get_documents():
+    check_db_connection()
     return get_all_documents()
 
 
 @app.post("/documents_upload")
 def upload_document(document: UploadFile = File(...)):
-    document = upload_documents(document)
-    vector_db=process_document(_file_path(document))
+    check_db_connection()
+    filename = upload_documents(document)
+    logger.info("Starting PDF processing: %s", filename)
+    try:
+        process_document(_file_path(filename))
+    except Exception as exc:
+        # Embedding failed: don't keep the file or any partial embeddings
+        logger.exception("Processing failed for %s, rolling back", filename)
+        try:
+            delete_document(filename)
+        except Exception:
+            logger.exception("Rollback failed for %s", filename)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to process {filename}; file was not saved. Error: {exc}",
+        )
     return "Embeddings are successfully stored"
 
 
 @app.post("/generate_answer")
 def answer(query: str = Form(...)):
+    check_db_connection()
     answer=generate_answer(query=query)
     return  answer
 
 @app.delete("/documents_delete/{filename}")
 def remove_document(filename: str):
+    check_db_connection()
     return delete_document(filename)
 
