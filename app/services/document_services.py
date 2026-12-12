@@ -63,6 +63,19 @@ def upload_documents(document):
     save_files(document)
     return document.filename
 
+def check_db_connection():
+    """Fail fast (503) if the vector database is unreachable, before saving anything."""
+    import psycopg
+    from db_config import DB_CONFIG
+    try:
+        with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
+            conn.execute("SELECT 1")
+    except Exception as exc:
+        logger.error(f"Database not reachable: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail="Database is not connected. File was not uploaded.",
+        )
 
 def delete_embeddings(source):
     """Remove all stored chunks for a document. Returns number of rows deleted."""

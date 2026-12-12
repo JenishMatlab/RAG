@@ -10,7 +10,6 @@ setup_logging()
 logger = logging.getLogger(__name__)
 
 def process_document(document):
-    logger.info("Processing Document: %s", document)
     text = load_document(document)
     logger.info("Document Processed")
 
@@ -18,6 +17,8 @@ def process_document(document):
     logger.info("Cleaned Text Processed")
 
     chunks=chunk_document(cleaned_text)
+    if not chunks:
+        raise ValueError("No text could be extracted from the document")
     logger.info("Chunks Processed")
 
     embedding = EmbeddingStore()
