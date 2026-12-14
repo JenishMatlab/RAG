@@ -204,19 +204,21 @@ def _handle_failure(exc, attempt, limiter, label):
 # --------------------------------------------------------------------------------------
 # 1. RAG: retrieval (sequential, local) and generation (parallel, rate limited)
 # --------------------------------------------------------------------------------------
-def retrieve_all(questions, top_k):
+def retrieve_all(questions, top_k, use_reranker=True):
     """Run the real retriever once per question and return {id: record}."""
     from embed import EmbeddingStore   # imported lazily so a fully cached run needs no DB/model
     from retrival import Retriever
 
     store = EmbeddingStore()           # load the embedding model once
-    retriever = Retriever(store.model)
+    retriever = Retriever(store.model, use_reranker=use_reranker)
+    retrieval_mode = "cross_encoder" if use_reranker else "hybrid_rrf"
 
     records = {}
     for n, q in enumerate(questions, 1):
         log(f"[RETRIEVE {n}/{len(questions)}] {q['id']}: {q['question'][:70]}")
         rec = {"id": q["id"], "question": q["question"],
-               "retrieved_chunks": [], "sources": [], "answer": "", "error": None}
+             "retrieved_chunks": [], "sources": [], "answer": "", "error": None,
+             "retrieval_mode": retrieval_mode}
         try:
             results = retriever.search(q["question"], top_k=top_k)
             rec["retrieved_chunks"] = results
@@ -610,6 +612,8 @@ def main():
     ap.add_argument("--dataset", default=str(DEFAULT_DATASET))
     ap.add_argument("--outdir", default=str(DEFAULT_OUTDIR))
     ap.add_argument("--top-k", type=int, default=5, help="chunks retrieved per question")
+    ap.add_argument("--no-rerank", action="store_true",
+                    help="disable cross-encoder reranking and use the hybrid RRF order")
     ap.add_argument("--limit", type=int, default=None, help="only the first N questions")
     ap.add_argument("--skip-rag", action="store_true",
                     help="reuse saved outputs in outdir/rag_outputs.json; generate only missing/failed ones")
@@ -648,14 +652,16 @@ def main():
 
     # ---- saved answers (resume) and retrieval for the rest --------------------------------
     saved = {r["id"]: r for r in load_json(rag_path, [])} if args.skip_rag else {}
+    retrieval_mode = "hybrid_rrf" if args.no_rerank else "cross_encoder"
     records = {}
     for q in questions:
         rec = saved.get(q["id"])
-        if rec and rec.get("answer") and not rec.get("error"):
+        saved_mode = rec.get("retrieval_mode", "hybrid_rrf") if rec else None
+        if rec and saved_mode == retrieval_mode and rec.get("answer") and not rec.get("error"):
             records[q["id"]] = rec
     to_generate = [q for q in questions if q["id"] not in records]
     if to_generate:
-        records.update(retrieve_all(to_generate, args.top_k))
+        records.update(retrieve_all(to_generate, args.top_k, use_reranker=not args.no_rerank))
 
     # ---- generator (your llm.py) ---------------------------------------------------------
     gen = None
@@ -783,6 +789,7 @@ def main():
     }
     result = {"judge_model": judge_model, "judge_reasoning_effort": judge_effort,
               "generator_model": os.environ.get("GROQ_MODEL_NAME"), "top_k": args.top_k,
+              "retrieval_mode": retrieval_mode,
               "thresholds": {"relevant": args.rel_threshold, "covered": args.cover_threshold},
               "usage": usage, "summary": summary, "questions": details}
     (outdir / "eval_results.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")

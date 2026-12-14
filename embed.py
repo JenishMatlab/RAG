@@ -12,7 +12,7 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
+MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME")
 
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
@@ -119,9 +119,18 @@ class EmbeddingStore:
                             chunk_id INTEGER NOT NULL,
                             source VARCHAR(500),
                             content TEXT NOT NULL,
+                            page_start INTEGER,
+                            page_end INTEGER,
                             embedding VECTOR({self.dimension}) NOT NULL,
                             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         );
+                        """
+                    )
+                    cursor.execute(
+                        """
+                        ALTER TABLE document_embeddings
+                        ADD COLUMN IF NOT EXISTS page_start INTEGER,
+                        ADD COLUMN IF NOT EXISTS page_end INTEGER;
                         """
                     )
 
@@ -130,6 +139,8 @@ class EmbeddingStore:
                             chunk["chunk_id"],
                             source,
                             chunk["text"],
+                            chunk.get("page_start"),
+                            chunk.get("page_end"),
                             Vector(embedding.tolist())
                         )
                         for chunk, embedding in zip(chunks, embeddings)
@@ -138,8 +149,8 @@ class EmbeddingStore:
                     cursor.executemany(
                         """
                         INSERT INTO document_embeddings
-                        (chunk_id, source, content, embedding)
-                        VALUES (%s, %s, %s, %s)
+                        (chunk_id, source, content, page_start, page_end, embedding)
+                        VALUES (%s, %s, %s, %s, %s, %s)
                         """,
                         records
                     )

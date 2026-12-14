@@ -5,6 +5,7 @@ import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
 from embed import DB_CONFIG
+from reranker import CrossEncoderReranker
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +63,6 @@ def ensure_fts_column(conn):
         )
         cursor.execute(
             """
-            ALTER TABLE document_embeddings
-            ADD COLUMN IF NOT EXISTS page_start INTEGER,
-            ADD COLUMN IF NOT EXISTS page_end INTEGER
-            """
-        )
-        cursor.execute(
-            """
             CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx
             ON document_embeddings USING GIN (content_tsv)
             """
@@ -79,9 +73,13 @@ def ensure_fts_column(conn):
 
 class Retriever:
 
-    def __init__(self, embedding_model):
+    def __init__(self, embedding_model, use_reranker=True, reranker=None):
         # Reuse the model already loaded by EmbeddingStore
         self.model = embedding_model
+        self.reranker = (
+            reranker or CrossEncoderReranker()
+            if use_reranker else None
+        )
 
         logger.info("Retriever initialized")
 
@@ -152,9 +150,9 @@ class Retriever:
 
             vector_ids = [row[0] for row in vector_rows]
             keyword_ids = [row[0] for row in keyword_rows]
-            fused = reciprocal_rank_fusion(vector_ids, keyword_ids)[:top_k]
+            fused = reciprocal_rank_fusion(vector_ids, keyword_ids)[:candidates]
 
-            # 4. Format results
+            # 4. Format the fused candidate pool
             results = []
             for item_id, score in fused:
                 row = rows_by_id[item_id]
@@ -176,6 +174,11 @@ class Retriever:
                         if item_id in keyword_ids else None
                     ),
                 })
+
+            if self.reranker:
+                results = self.reranker.rerank(query, results)[:top_k]
+            else:
+                results = results[:top_k]
 
             latency = time.perf_counter() - start_time
 

@@ -6,3 +6,4 @@
 .env
 /logs
 eval/results
+eval/reranker_results
