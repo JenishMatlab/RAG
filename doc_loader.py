@@ -1,8 +1,11 @@
 import logging
 import re
 import time
+from pathlib import Path
 
-from logging_config import setup_logging
+from configs.logging_config import setup_logging
+from opentelemetry import trace
+tracer = trace.get_tracer("rag")
 
 setup_logging()
 
@@ -61,37 +64,45 @@ def load_document(file_path, page_markers=False):
         file_path = str(file_path)
 
         logger.info("Starting PDF processing: %s", file_path)
+        with tracer.start_as_current_span("rag.document.load") as span:
+            # Process the entire PDF
+            result = converter.convert(file_path)
 
-        # Process the entire PDF
-        result = converter.convert(file_path)
-
-        document = result.document
+            document = result.document
 
         # Export extracted content as Markdown
-        if page_markers:
-            # Export page by page and mark where each page starts
-            parts = []
-            for page_no in sorted(document.pages):
-                page_md = document.export_to_markdown(page_no=page_no)
-                parts.append(f"<!--page:{page_no}-->\n\n{page_md}")
-            content = "\n\n".join(parts)
-        else:
-            content = document.export_to_markdown()
+            if page_markers:
+                # Export page by page and mark where each page starts
+                parts = []
+                for page_no in sorted(document.pages):
+                    page_md = document.export_to_markdown(page_no=page_no)
+                    parts.append(f"<!--page:{page_no}-->\n\n{page_md}")
+                content = "\n\n".join(parts)
+            else:
+                content = document.export_to_markdown()
 
-        logger.info("Total pages processed: %d", len(document.pages))
-        logger.info("Tables detected: %d", len(document.tables))
-        logger.info("Images detected: %d", len(document.pictures))
-        logger.info("Extracted text length: %d characters", len(content))
+            logger.info("Total pages processed: %d", len(document.pages))
+            logger.info("Tables detected: %d", len(document.tables))
+            logger.info("Images detected: %d", len(document.pictures))
+            logger.info("Extracted text length: %d characters", len(content))
 
-        # Clean extracted text
-        content = clean_text(content)
+            # Clean extracted text
+            content = clean_text(content)
 
-        logger.info("Final cleaned text length: %d characters", len(content))
-        logger.info(
-            "PDF processing completed in %.2f seconds",
-            time.perf_counter() - start_time
-        )
-
+            logger.info("Final cleaned text length: %d characters", len(content))
+            logger.info(
+                "PDF processing completed in %.2f seconds",
+                time.perf_counter() - start_time
+            )
+            span.set_attribute("document.filename", Path(file_path).name)
+            span.set_attribute("document.page_count", len(document.pages))
+            span.set_attribute("document.table_count", len(document.tables))
+            span.set_attribute("document.image_count", len(document.pictures))
+            span.set_attribute("document.content_chars", len(content))
+            span.set_attribute(
+                "document.load_latency_seconds",
+                round(time.perf_counter() - start_time, 2),
+            )
         return content
 
     except Exception:

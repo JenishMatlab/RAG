@@ -125,8 +125,6 @@ def chunk_document(text, chunk_size=1000, overlap=150):
 
     try:
         sections = extract_sections(text)
-        logger.info("Sections detected: %d", len(sections))
-
         chunks = []
         current_page = None   # page in effect while walking through the document
 

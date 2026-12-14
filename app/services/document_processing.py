@@ -1,28 +1,54 @@
-from multipart import file_path
+import time
+from pathlib import Path
+from opentelemetry import trace
 
 from doc_loader import load_document,clean_text
 from chunking import chunk_document
 from embed import EmbeddingStore
-from logging_config import setup_logging
+from configs.logging_config import setup_logging
 import logging
 
 setup_logging()
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("rag")
 
 def process_document(document):
-    text = load_document(document,page_markers=True)
-    cleaned_text = clean_text(text)
-    logger.info("Document Processed")
+    process_start = time.perf_counter()
+    with tracer.start_as_current_span("rag.document.process") as process_span:
+        process_span.set_attribute("document.filename", Path(document).name)
+        text = load_document(document,page_markers=True)
+        cleaned_text = clean_text(text)
+        logger.info("Document Processed")
 
-    cleaned_text = clean_text(text)
-    logger.info("Cleaned Text Processed")
+        cleaned_text = clean_text(text)
+        logger.info("Cleaned Text Processed")
 
-    chunks=chunk_document(cleaned_text)
-    if not chunks:
-        raise ValueError("No text could be extracted from the document")
-    logger.info("Chunks Processed")
+        chunk_start = time.perf_counter()
+        with tracer.start_as_current_span("rag.document.chunk") as chunk_span:
+            chunks=chunk_document(cleaned_text)
+            chunk_lengths = [len(chunk["text"]) for chunk in chunks]
+            chunk_span.set_attribute("chunk.count", len(chunks))
+            if chunk_lengths:
+                chunk_span.set_attribute("chunk.min_length_chars", min(chunk_lengths))
+                chunk_span.set_attribute("chunk.max_length_chars", max(chunk_lengths))
+                chunk_span.set_attribute(
+                    "chunk.avg_length_chars",
+                    round(sum(chunk_lengths) / len(chunk_lengths), 2),
+                )
+            chunk_span.set_attribute(
+                "chunking.latency_seconds",
+                round(time.perf_counter() - chunk_start, 2),
+            )
 
-    embedding = EmbeddingStore()
-    embedding.store_chunks(chunks,source=str(document))
-    logger.info("Embedding Processed")
-    return "Embedding Processed"
+        if not chunks:
+            raise ValueError("No text could be extracted from the document")
+        with tracer.start_as_current_span("rag.document.embedding_and_storage") as embedding_span:
+            embedding = EmbeddingStore()
+            embedding.store_chunks(chunks,source=str(document))
+            embedding_span.set_attribute("embedding.chunk_count", len(chunks))
+        logger.info("Embedding Processed")
+        process_span.set_attribute(
+            "document.process_latency_seconds",
+            round(time.perf_counter() - process_start, 2),
+        )
+        return "Embedding Processed"

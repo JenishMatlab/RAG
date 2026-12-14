@@ -8,9 +8,12 @@ from sentence_transformers import SentenceTransformer
 from pgvector.psycopg import register_vector
 from pgvector import Vector
 from dotenv import load_dotenv
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("rag")
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME")
 
@@ -58,33 +61,31 @@ class EmbeddingStore:
             texts = [chunk["text"] for chunk in chunks]
 
             # Generate embeddings
-            embedding_start = time.perf_counter()
-
-            embeddings = self.model.encode(
-                texts,
-                convert_to_numpy=True,
-                normalize_embeddings=True,
-                show_progress_bar=False
-            )
-
-            embedding_latency = (
-                time.perf_counter() - embedding_start
-            )
+            with tracer.start_as_current_span("rag.embedding.encode") as embedding_span:
+                embedding_start = time.perf_counter()
+                embeddings = self.model.encode(
+                    texts,
+                    convert_to_numpy=True,
+                    normalize_embeddings=True,
+                    show_progress_bar=False
+                )
+                embedding_latency = time.perf_counter() - embedding_start
+                embedding_span.set_attribute("embedding.chunk_count", len(texts))
+                embedding_span.set_attribute(
+                    "embedding.latency_seconds",
+                    round(embedding_latency, 2),
+                )
+                if len(embeddings):
+                    embedding_span.set_attribute(
+                        "embedding.dimensions",
+                        int(embeddings.shape[1]),
+                    )
 
             logger.info(
                 "Embeddings generated | Chunks: %d | Dimensions: %d",
                 len(embeddings),
                 embeddings.shape[1]
             )
-
-            for chunk, embedding in zip(chunks, embeddings):
-                logger.info(
-                    "Chunk embedded | ID: %s | Text characters: %d | "
-                    "Embedding dimensions: %d",
-                    chunk["chunk_id"],
-                    len(chunk["text"]),
-                    embedding.shape[0],
-                )
 
             logger.info(
                 "Embedding generation latency: %.3f seconds",
@@ -100,64 +101,78 @@ class EmbeddingStore:
 
             # Connect to PostgreSQL
             db_start = time.perf_counter()
+            storage_span = tracer.start_span("rag.embedding.persist")
 
-            with psycopg.connect(**DB_CONFIG) as conn:
-                with conn.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        CREATE EXTENSION IF NOT EXISTS vector;
-                        """
-                    )
-
-                register_vector(conn)
-
-                with conn.cursor() as cursor:
-                    cursor.execute(
-                        f"""
-                        CREATE TABLE IF NOT EXISTS document_embeddings (
-                            id BIGSERIAL PRIMARY KEY,
-                            chunk_id INTEGER NOT NULL,
-                            source VARCHAR(500),
-                            content TEXT NOT NULL,
-                            page_start INTEGER,
-                            page_end INTEGER,
-                            embedding VECTOR({self.dimension}) NOT NULL,
-                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                        );
-                        """
-                    )
-                    cursor.execute(
-                        """
-                        ALTER TABLE document_embeddings
-                        ADD COLUMN IF NOT EXISTS page_start INTEGER,
-                        ADD COLUMN IF NOT EXISTS page_end INTEGER;
-                        """
-                    )
-
-                    records = [
-                        (
-                            chunk["chunk_id"],
-                            source,
-                            chunk["text"],
-                            chunk.get("page_start"),
-                            chunk.get("page_end"),
-                            Vector(embedding.tolist())
+            try:
+                with psycopg.connect(**DB_CONFIG) as conn:
+                    with conn.cursor() as cursor:
+                        cursor.execute(
+                            """
+                            CREATE EXTENSION IF NOT EXISTS vector;
+                            """
                         )
-                        for chunk, embedding in zip(chunks, embeddings)
-                    ]
 
-                    cursor.executemany(
-                        """
-                        INSERT INTO document_embeddings
-                        (chunk_id, source, content, page_start, page_end, embedding)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                        """,
-                        records
-                    )
+                    register_vector(conn)
 
-                # Commit handled by connection context
+                    with conn.cursor() as cursor:
+                        cursor.execute(
+                            f"""
+                            CREATE TABLE IF NOT EXISTS document_embeddings (
+                                id BIGSERIAL PRIMARY KEY,
+                                chunk_id INTEGER NOT NULL,
+                                source VARCHAR(500),
+                                content TEXT NOT NULL,
+                                page_start INTEGER,
+                                page_end INTEGER,
+                                embedding VECTOR({self.dimension}) NOT NULL,
+                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                            );
+                            """
+                        )
+                        cursor.execute(
+                            """
+                            ALTER TABLE document_embeddings
+                            ADD COLUMN IF NOT EXISTS page_start INTEGER,
+                            ADD COLUMN IF NOT EXISTS page_end INTEGER;
+                            """
+                        )
 
-            db_latency = time.perf_counter() - db_start
+                        records = [
+                            (
+                                chunk["chunk_id"],
+                                source,
+                                chunk["text"],
+                                chunk.get("page_start"),
+                                chunk.get("page_end"),
+                                Vector(embedding.tolist())
+                            )
+                            for chunk, embedding in zip(chunks, embeddings)
+                        ]
+
+                        cursor.executemany(
+                            """
+                            INSERT INTO document_embeddings
+                            (chunk_id, source, content, page_start, page_end, embedding)
+                            VALUES (%s, %s, %s, %s, %s, %s)
+                            """,
+                            records
+                        )
+
+                    # Commit handled by connection context
+
+                db_latency = time.perf_counter() - db_start
+                storage_span.set_attribute("storage.record_count", len(chunks))
+                storage_span.set_attribute(
+                    "storage.latency_seconds",
+                    round(db_latency, 2),
+                )
+            except Exception as exc:
+                storage_span.record_exception(exc)
+                storage_span.set_status(Status(StatusCode.ERROR))
+                storage_span.end()
+                raise
+            else:
+                storage_span.end()
 
             total_latency = time.perf_counter() - pipeline_start
 
