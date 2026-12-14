@@ -21,6 +21,8 @@ def generator(context, question):
         logger.info("No context is provided")
         return "I cannot answer because the retrieved context is empty."
 
+    context_text = "\n\n---\n\n".join(map(str, context)) if isinstance(context, (list, tuple)) else str(context)
+
     logger.info(f"Model: {GROQ_MODEL_NAME}")
     response=client.chat.completions.create(
         model=GROQ_MODEL_NAME,
@@ -31,9 +33,8 @@ def generator(context, question):
             },
             {
             "role": "user",
-            "content": f"""
-                Context:
-                {context}
+                "content": f"""Context:
+                {context_text}
             
                 Question:
                 {question}

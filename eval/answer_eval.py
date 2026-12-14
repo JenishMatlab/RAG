@@ -1,30 +1,10 @@
 """
-Evaluate the RAG pipeline with an LLM judge (Groq), running calls in parallel.
-
-What it does
-------------
-1. Loads the gold dataset (eval/rag_eval_dataset.json): question, reference answer,
-   key points, source file and ground-truth passages.
-2. Retrieves chunks for every question (your hybrid retriever, sequential and local).
-3. In a worker pool, for each question: generates the answer with your RAG (llm.generator),
-   then asks the judge model to compare it with the reference answer.
-4. Scores the retrieval step deterministically against the ground-truth passages.
-5. Writes eval/results/rag_outputs.json, eval_results.json, eval_scores.csv and prints a summary.
-
 Run from the project root (next to retrival.py / llm.py):
 
-    python evaluate_rag.py --self-test      # 2 judge calls: is the judge model trustworthy?
-    python evaluate_rag.py --limit 3        # smoke test on 3 questions
-    python evaluate_rag.py                  # all questions
-    python evaluate_rag.py --skip-rag       # reuse saved answers; only missing ones are generated
-
-.env
-----
-    GROQ_API_KEY=...            used for both generation (llm.py) and judging
-    GROQ_MODEL_NAME=...         generator model, used by llm.py   (e.g. openai/gpt-oss-120b)
-    GROQ_JUDGE_MODEL=...             judge model, read ONLY from .env  (e.g. qwen/qwen3.8-27b)
-    JUDGE_REASONING_EFFORT=...  optional. Default: "none" for qwen models, "low" for gpt-oss,
-                                nothing for others. Use "omit" to send no reasoning parameter.
+    python eval/answer_eval.py --self-test      # 2 judge calls: is the judge model trustworthy?
+    python eval/answer_eval.py --limit 3        # smoke test on 3 questions
+    python eval/answer_eval.py                  # all questions
+    python eval/answer_eval.py --skip-rag       # reuse saved answers; only missing ones are generated
 
 Parallelism and rate limits
 ---------------------------
@@ -48,7 +28,7 @@ Retrieval (deterministic, no LLM; compares retrieved chunks with the gold passag
   retrieval_hit       1 if at least one retrieved chunk is relevant
   retrieval_precision relevant retrieved chunks / retrieved chunks
   retrieval_recall    gold passages covered by the retrieved chunks / gold passages
-  mrr                 1 / rank of the first relevant chunk
+  mrr(Mean Reciprocal Rank)              1 / rank of the first relevant chunk
 """
 
 import argparse
@@ -67,20 +47,26 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-ROOT = Path(__file__).resolve().parent
-DEFAULT_DATASET = ROOT / "eval" / "rag_eval_dataset.json"
-DEFAULT_OUTDIR = ROOT / "eval" / "results"
+load_dotenv(PROJECT_ROOT / ".env")
+
+
+DEFAULT_DATASET = os.getenv("DEFAULT_DATASET") or str(
+    PROJECT_ROOT / "eval" / "rag_eval_dataset.json"
+)
+DEFAULT_OUTDIR = os.getenv("DEFAULT_OUTDIR") or str(PROJECT_ROOT / "eval" / "results")
 
 VERDICT_SCORE = {"correct": 1.0, "partially_correct": 0.5, "incorrect": 0.0}
 
-CHARS_PER_TOKEN = 3.5        # conservative estimate for English legal text
-GEN_OUT_EST = 600            # reserved output tokens for one RAG answer
-JUDGE_OUT_EST = 600          # reserved output tokens for one judgement
-GEN_CALL_EST = 2200          # rough total tokens of one generation call (for the pre-run estimate)
-JUDGE_CALL_EST = 2800        # rough total tokens of one judge call (for the pre-run estimate)
-PROMPT_VERSION = "v2"        # bump when the judge prompt changes (invalidates the cache)
+CHARS_PER_TOKEN = float(os.getenv("CHARS_PER_TOKEN") or "3.5")  # conservative estimate for English legal text
+GEN_OUT_EST = int(os.getenv("GEN_OUT_EST") or "600")
+JUDGE_OUT_EST = int(os.getenv("JUDGE_OUT_EST") or "600")
+GEN_CALL_EST = int(os.getenv("GEN_CALL_EST") or "2200")
+JUDGE_CALL_EST = int(os.getenv("JUDGE_CALL_EST") or "2800")
+PROMPT_VERSION = os.getenv("PROMPT_VERSION")        # bump when the judge prompt changes (invalidates the cache)
 
 _print_lock = threading.Lock()
 
@@ -173,6 +159,21 @@ def est_tokens(*texts):
     return sum(len(t) for t in texts) / CHARS_PER_TOKEN
 
 
+def format_context_chunk(chunk):
+    source_value = chunk.get("source")
+    source = Path(str(source_value)).name if source_value else "unknown source"
+    page_start = chunk.get("page_start", chunk.get("page"))
+    page_end = chunk.get("page_end")
+    if page_start is None:
+        page = "unknown"
+    elif page_end is not None and page_end != page_start:
+        page = f"{page_start}-{page_end}"
+    else:
+        page = str(page_start)
+    content = chunk.get("content", chunk.get("text", ""))
+    return f"Source: {source}\nPage: {page}\nContent:\n{content}"
+
+
 def _retry_after(exc):
     headers = getattr(getattr(exc, "response", None), "headers", None) or {}
     try:
@@ -229,7 +230,7 @@ def retrieve_all(questions, top_k):
 
 def generate_answer(rec, gen, limiter):
     """Call your llm.generator for one question, rate limited, with retries."""
-    context = [c["content"] for c in rec["retrieved_chunks"]]
+    context = [format_context_chunk(c) for c in rec["retrieved_chunks"]]
     estimate = est_tokens(gen["system_prompt"], rec["question"], *context) + GEN_OUT_EST
     for attempt in range(6):
         limiter.acquire(estimate)
@@ -312,6 +313,7 @@ def retrieval_metrics(gold_passages, retrieved, rel_threshold=0.5, cover_thresho
 # --------------------------------------------------------------------------------------
 JUDGE_SYSTEM = """You are a strict, impartial evaluator of a question-answering system that answers questions about legal property documents (leases, deeds, licences).
 You compare a CANDIDATE answer with a REFERENCE answer and score it. Use ONLY the material provided, never outside knowledge. Ignore style and length; judge facts. Numbers, dates, amounts, durations and party names must match exactly to count as correct.
+Source and page labels identify each chunk's provenance. When judging context support, only treat a fact as supported by a chunk from the document relevant to the question; matching wording in a different document is not sufficient.
 
 Return ONLY a JSON object with exactly these fields, nothing else:
 {
@@ -330,8 +332,8 @@ Rules:
 
 def judge_prompt(q, rag):
     key_points = "\n".join(f"{i}. {kp}" for i, kp in enumerate(q["key_points"], 1))
-    evidence = "\n---\n".join(g["text"] for g in q["ground_truth_chunks"])
-    context = "\n---\n".join(c.get("content", "") for c in rag["retrieved_chunks"]) or "(nothing retrieved)"
+    evidence = "\n---\n".join(format_context_chunk(g) for g in q["ground_truth_chunks"])
+    context = "\n---\n".join(format_context_chunk(c) for c in rag["retrieved_chunks"]) or "(nothing retrieved)"
     return (
         f"QUESTION:\n{q['question']}\n\n"
         f"REFERENCE ANSWER:\n{q['reference_answer']}\n\n"
@@ -401,7 +403,7 @@ def _groq_chat(client, model, effort, system, user, dropped_params):
 def call_judge(ctx, system, user):
     """Rate-limited judge call with retries. Returns raw text."""
     limiter = ctx["judge_limiter"]
-    estimate = est_tokens(system, user) + JUDGE_OUT_EST
+    estimate = est_tokens(system, user) + int(JUDGE_OUT_EST)
     for attempt in range(6):
         event = limiter.acquire(estimate)
         try:
@@ -565,7 +567,14 @@ def run_self_test(ctx, dataset):
     if len(qs) < 2:
         sys.exit("Self-test needs at least 2 questions in the dataset.")
     a, b = qs[0], qs[1]
-    context = [{"content": g["text"]} for g in a["ground_truth_chunks"]]
+    context = [
+        {
+            "source": g.get("source"),
+            "page": g.get("page"),
+            "content": g["text"],
+        }
+        for g in a["ground_truth_chunks"]
+    ]
     cases = [
         ("reference answer judged against itself", a["reference_answer"], True),
         ("answer to a DIFFERENT question", b["reference_answer"], False),
