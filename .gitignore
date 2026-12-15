@@ -8,3 +8,4 @@
 eval/results
 eval/reranker_results
 /.vscode
+.coverage

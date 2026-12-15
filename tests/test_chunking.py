@@ -42,6 +42,14 @@ def test_chunk_document_keeps_chunks_separate_across_sections():
     assert [chunk["chunk_id"] for chunk in chunks] == [1, 2]
 
 
+def test_chunk_document_skips_empty_sections():
+    text = "# Empty\n\n# Filled\nSome text."
+
+    chunks = chunk_document(text, overlap=0)
+
+    assert [chunk["text"] for chunk in chunks] == ["Some text."]
+
+
 def test_chunk_document_tracks_page_metadata_and_strips_markers():
     text = "<!--page:1-->\n\nAlpha text.\n\n<!--page:2-->\n\nBeta text."
 

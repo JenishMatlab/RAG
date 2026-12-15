@@ -7,6 +7,11 @@ from embed import EmbeddingStore
 from reranker import CrossEncoderReranker
 from dotenv import load_dotenv
 from pathlib import Path
+from configs.logging_config import setup_logging
+setup_logging()
+import logging
+
+logger = logging.getLogger(__name__)
 load_dotenv()
 
 tracer = trace.get_tracer("rag")

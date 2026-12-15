@@ -5,3 +5,8 @@ sentence-transformers
 arize-phoenix
 openinference-instrumentation-groq
 opentelemetry-api
+fastapi
+uvicorn[standard]
+python-multipart
+groq
+python-dotenv

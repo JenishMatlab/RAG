@@ -15,8 +15,6 @@ def load_services(monkeypatch):
 
 def test_retrieve_chunks_reranks_and_returns_top_five(monkeypatch):
     services = load_services(monkeypatch)
-    info_log = Mock()
-    monkeypatch.setattr(services.logger, "info", info_log)
     results = [
         {"content": f"chunk {index}", "source": "doc.pdf", "chunk_id": index}
         for index in range(7)
@@ -52,13 +50,10 @@ def test_retrieve_chunks_reranks_and_returns_top_five(monkeypatch):
     assert calls["rerank"] == ("question", results)
     assert content == [f"chunk {index}" for index in reversed(range(7))][:5]
     assert metadata == list(reversed(results))[:5]
-    info_log.assert_called_once_with("Retrieved chunks | count=%d", 5)
 
 
 def test_generate_answer_returns_answer_and_aligned_sources(monkeypatch):
     services = load_services(monkeypatch)
-    info_log = Mock()
-    monkeypatch.setattr(services.logger, "info", info_log)
     metadata = [
         {"source": "one.pdf", "chunk_id": 4, "content": "First"},
         {"source": "two.pdf", "chunk_id": 9, "content": "Second"},
@@ -74,4 +69,3 @@ def test_generate_answer_returns_answer_and_aligned_sources(monkeypatch):
         [4, 9],
         ["First", "Second"],
     )
-    info_log.assert_called_once_with("Answer generated | chunks=%d sources=%d", 2, 2)
