@@ -1,4 +1,8 @@
+from array import array
+
 import pytest
+import sys
+from types import ModuleType
 
 from reranker import CrossEncoderReranker
 
@@ -56,6 +60,51 @@ def test_rerank_rejects_multiple_scores_per_candidate():
     with pytest.raises(ValueError, match="one relevance score"):
         reranker.rerank("query", [{"content": "one"}])
 
+
+def test_rerank_converts_array_like_scores():
+    reranker = CrossEncoderReranker(model=FakeCrossEncoder(array("f", [0.75])))
+
+    results = reranker.rerank("query", [{"content": "one"}])
+
+    assert results[0]["rerank_score"] == 0.75
+
+
+def test_rerank_wraps_scalar_score():
+    reranker = CrossEncoderReranker(model=FakeCrossEncoder(0.75))
+
+    results = reranker.rerank("query", [{"content": "one"}])
+
+    assert results[0]["rerank_score"] == 0.75
+
+
+def test_rerank_unwraps_single_score_per_candidate():
+    reranker = CrossEncoderReranker(model=FakeCrossEncoder([[0.75]]))
+
+    results = reranker.rerank("query", [{"content": "one"}])
+
+    assert results[0]["rerank_score"] == 0.75
+
+
+def test_get_model_loads_and_caches_cross_encoder(monkeypatch):
+    monkeypatch.setattr(CrossEncoderReranker, "_models", {})
+    calls = []
+    model =FakeCrossEncoder([0.1, 0.2])
+
+    def fake_cross_encoder(model_name, max_length):
+        calls.append((model_name, max_length))
+        return model
+
+    fake_module = ModuleType("sentence_transformers")
+    fake_module.CrossEncoder = fake_cross_encoder
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake_module)
+
+    first = CrossEncoderReranker(model_name="test-reranker")
+    loaded = first._get_model()
+    second = CrossEncoderReranker(model_name="test-reranker")
+
+    assert loaded is model
+    assert second._get_model() is loaded
+    assert calls == [("test-reranker", 512)]
 
 def test_reranker_requires_positive_batch_size():
     with pytest.raises(ValueError, match="batch_size"):

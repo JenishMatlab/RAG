@@ -34,6 +34,9 @@ class FakeCursor:
     def fetchall(self):
         return self.rows
 
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
 
 class FakeConnection:
     def __init__(self, vector_rows, keyword_rows):
@@ -48,6 +51,9 @@ class FakeConnection:
     def cursor(self):
         return self.cursor_instance
 
+    def commit(self):
+        self.committed = True
+
 
 def test_build_tsquery_deduplicates_case_insensitively():
     assert retrival.build_tsquery("What can landlord LANDLORD do?") == (
@@ -61,6 +67,39 @@ def test_reciprocal_rank_fusion_combines_ranked_lists():
 
     assert [item_id for item_id, _ in fused] == [2, 1, 3]
     assert fused[0][1] > fused[1][1] > fused[2][1]
+
+
+def test_ensure_fts_column_skips_when_table_does_not_exist(monkeypatch):
+    monkeypatch.setattr(retrival, "_fts_ready", False)
+    connection = FakeConnection([(None,)], [])
+    connection.committed = False
+
+    retrival.ensure_fts_column(connection)
+
+    assert len(connection.cursor_instance.executed) == 1
+    assert connection.committed is False
+    assert retrival._fts_ready is False
+
+
+def test_ensure_fts_column_creates_column_and_index(monkeypatch):
+    monkeypatch.setattr(retrival, "_fts_ready", False)
+    connection = FakeConnection([("document_embeddings",)], [])
+    connection.committed = False
+
+    retrival.ensure_fts_column(connection)
+
+    statements = [statement for statement, _ in connection.cursor_instance.executed]
+    assert len(statements) == 3
+    assert "ALTER TABLE document_embeddings" in statements[1]
+    assert "CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx" in statements[2]
+    assert connection.committed is True
+    assert retrival._fts_ready is True
+
+
+def test_ensure_fts_column_returns_when_already_ready(monkeypatch):
+    monkeypatch.setattr(retrival, "_fts_ready", True)
+
+    retrival.ensure_fts_column(object())
 
 
 def test_search_rejects_blank_query_before_embedding():
@@ -100,3 +139,34 @@ def test_search_fuses_candidates_and_returns_rank_metadata(monkeypatch):
     assert results[1]["content"] == "Vector result"
     assert model.calls[0][0] == "landlord rights"
     assert len(connection.cursor_instance.executed) == 2
+
+
+def test_search_uses_reranker_when_enabled(monkeypatch):
+    vector_rows = [
+        (1, 11, "one.pdf", "First result", 1, 1, 0.2),
+        (2, 22, "two.pdf", "Second result", 2, 2, 0.4),
+    ]
+    model = FakeModel()
+    connection = FakeConnection(vector_rows, [])
+    monkeypatch.setattr(retrival.psycopg, "connect", lambda **kwargs: connection)
+    monkeypatch.setattr(retrival, "register_vector", lambda conn: None)
+    monkeypatch.setattr(retrival, "ensure_fts_column", lambda conn: None)
+
+    class FakeReranker:
+        def __init__(self):
+            self.query = None
+            self.candidates = None
+
+        def rerank(self, query, candidates):
+            self.query = query
+            self.candidates = candidates
+            return list(reversed(candidates))
+
+    reranker = FakeReranker()
+    retriever = retrival.Retriever(model, reranker=reranker)
+
+    results = retriever.search("landlord", top_k=1, candidates=2)
+
+    assert reranker.query == "landlord"
+    assert len(reranker.candidates) == 2
+    assert results == list(reversed(reranker.candidates))[:1]
