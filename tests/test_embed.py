@@ -1,0 +1,126 @@
+import pytest
+
+import embed
+
+
+class FakeVector:
+    def __init__(self, values):
+        self.values = values
+
+    def tolist(self):
+        return self.values
+
+
+class FakeMatrix:
+    def __init__(self, rows):
+        self.rows = rows
+        self.shape = (len(rows), len(rows[0]) if rows else 0)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __iter__(self):
+        return iter(FakeVector(row) for row in self.rows)
+
+
+class FakeModel:
+    def __init__(self, matrix=None):
+        self.matrix = matrix or FakeMatrix([[0.1, 0.2]])
+        self.calls = []
+
+    def encode(self, texts, **kwargs):
+        self.calls.append((texts, kwargs))
+        return self.matrix
+
+
+class FakeCursor:
+    def __init__(self):
+        self.executed = []
+        self.records = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, statement, params=None):
+        self.executed.append((statement, params))
+
+    def executemany(self, statement, records):
+        self.records = records
+
+
+class FakeConnection:
+    def __init__(self):
+        self.cursor_instance = FakeCursor()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def cursor(self):
+        return self.cursor_instance
+
+
+def make_store(model):
+    store = embed.EmbeddingStore.__new__(embed.EmbeddingStore)
+    store.model = model
+    store.dimension = 2
+    return store
+
+
+def test_store_chunks_skips_empty_input(monkeypatch):
+    model = FakeModel()
+    store = make_store(model)
+    monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("unexpected DB connection"))
+
+    assert store.store_chunks([], "source.pdf") is None
+    assert model.calls == []
+
+
+def test_store_chunks_persists_content_source_and_page_metadata(monkeypatch):
+    model = FakeModel(FakeMatrix([[0.1, 0.2], [0.3, 0.4]]))
+    store = make_store(model)
+    connection = FakeConnection()
+    monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: connection)
+    monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+    chunks = [
+        {"chunk_id": 4, "text": "First", "page_start": 1, "page_end": 2},
+        {"chunk_id": 5, "text": "Second", "page_start": 3, "page_end": 3},
+    ]
+
+    store.store_chunks(chunks, "source.pdf")
+
+    assert model.calls[0][0] == ["First", "Second"]
+    assert model.calls[0][1]["normalize_embeddings"] is True
+    records = connection.cursor_instance.records
+    assert [record[:5] for record in records] == [
+        (4, "source.pdf", "First", 1, 2),
+        (5, "source.pdf", "Second", 3, 3),
+    ]
+    assert len(connection.cursor_instance.executed) == 3
+
+
+def test_store_chunks_rejects_wrong_embedding_dimension_before_connect(monkeypatch):
+    model = FakeModel(FakeMatrix([[0.1, 0.2, 0.3]]))
+    store = make_store(model)
+    monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("DB should not be reached"))
+
+    with pytest.raises(ValueError, match="Expected 2 dimensions"):
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+
+
+def test_store_chunks_propagates_database_errors(monkeypatch):
+    store = make_store(FakeModel())
+    monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+    monkeypatch.setattr(
+        embed.psycopg,
+        "connect",
+        lambda **kwargs: (_ for _ in ()).throw(OSError("database unavailable")),
+    )
+
+    with pytest.raises(OSError, match="database unavailable"):
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
