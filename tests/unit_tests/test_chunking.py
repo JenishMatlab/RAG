@@ -5,7 +5,10 @@ import pytest
 from chunking import (
     add_overlap,
     chunk_document,
+    extract_sections,
     get_overlap_text,
+    split_large_text,
+    strip_page_markers,
     validate_chunks,
 )
 
@@ -86,6 +89,67 @@ def test_add_overlap_prefixes_only_following_chunks():
     assert add_overlap(chunks, 5) == ["first chunk", "chunk\n\nsecond chunk", "chunk\n\nthird chunk"]
 
 
+def test_split_large_text_handles_sentence_overflow_and_accumulates_words():
+    pieces = split_large_text("Short sentence. Another sentence. Final sentence.", 24)
+
+    assert pieces == [
+        "Short sentence.",
+        "Another sentence.",
+        "Final sentence.",
+    ]
+
+
+def test_extract_sections_returns_introduction_and_named_sections():
+    text = "Plain introduction text.\n\n# Terms\nTerm text.\n# Fees\nFee text."
+
+    assert extract_sections(text) == [
+        {"heading": "Introduction", "content": "Plain introduction text."},
+        {"heading": "# Terms", "content": "Term text."},
+        {"heading": "# Fees", "content": "Fee text."},
+    ]
+
+
+def test_strip_page_markers_tracks_marker_followed_by_text():
+    clean, page_start, page_end, current_page = strip_page_markers(
+        "<!--page:7-->\nLease text.",
+        None,
+    )
+
+    assert clean == "Lease text."
+    assert (page_start, page_end, current_page) == (7, 7, 7)
+
+
+def test_get_overlap_text_handles_cut_inside_a_word():
+    assert get_overlap_text("abcdefghij", 4) == ""
+
+
+def test_chunk_document_skips_blank_paragraphs(monkeypatch):
+    monkeypatch.setattr("chunking.re.split", lambda pattern, text: ["", ""])
+
+    chunks = chunk_document("# Section\nalpha", chunk_size=100, overlap=0)
+
+    assert chunks == []
+
+
+def test_chunk_document_flushes_current_chunk_before_oversized_paragraph():
+    text = "# Section\nshort.\n\nThis paragraph contains substantially more text."
+
+    chunks = chunk_document(text, chunk_size=10, overlap=0)
+
+    assert [chunk["text"] for chunk in chunks] == [
+        "short.",
+        "This paragraph contains substantially more text.",
+    ]
+
+
+def test_chunk_document_flushes_current_chunk_when_next_paragraph_overflows():
+    text = "# Section\nalpha.\n\nbeta text."
+
+    chunks = chunk_document(text, chunk_size=10, overlap=0)
+
+    assert [chunk["text"] for chunk in chunks] == ["alpha.", "beta text."]
+
+
 def test_validate_chunks_drops_empty_and_image_only_chunks():
     chunks = [
         {"text": "  "},
@@ -94,6 +158,19 @@ def test_validate_chunks_drops_empty_and_image_only_chunks():
     ]
 
     assert validate_chunks(chunks) == [{"text": "Useful text"}]
+
+
+def test_chunk_document_logs_and_reraises_unexpected_failures(monkeypatch, caplog):
+    def fail_to_extract(text):
+        raise RuntimeError("unexpected chunking failure")
+
+    monkeypatch.setattr("chunking.extract_sections", fail_to_extract)
+
+    with caplog.at_level(logging.ERROR, logger="chunking"):
+        with pytest.raises(RuntimeError, match="unexpected chunking failure"):
+            chunk_document("# Section\ntext")
+
+    assert "Document chunking failed" in caplog.text
 
 
 def test_chunking_logs_total_count_without_chunk_contents(caplog):
