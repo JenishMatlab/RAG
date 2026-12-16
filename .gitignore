@@ -5,3 +5,4 @@
 /__pycache/
 .env
 /logs
+eval/results

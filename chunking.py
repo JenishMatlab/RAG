@@ -4,6 +4,9 @@ import re
 
 logger = logging.getLogger(__name__)
 
+# Page markers inserted by doc_loader.load_document(page_markers=True)
+PAGE_MARKER = re.compile(r"<!--\s*page:(\d+)\s*-->")
+
 def split_large_text(text, chunk_size):
     """Split oversized text into smaller sentence-based pieces."""
     sentences = re.split(r'(?<=[.!?])\s+', text)
@@ -64,6 +67,26 @@ def validate_chunks(chunks):
     return valid_chunks
 
 
+def strip_page_markers(raw, current_page):
+    """
+    Remove page markers from a raw chunk and work out which pages its text sits on.
+    Returns (clean_text, page_start, page_end, page_in_effect_after_this_chunk).
+    page_start/page_end are None when the text has no page information.
+    """
+    parts = PAGE_MARKER.split(raw)          # [text, page, text, page, text, ...]
+    pages = []
+    if parts[0].strip() and current_page is not None:
+        pages.append(current_page)
+    for i in range(1, len(parts), 2):
+        current_page = int(parts[i])
+        if parts[i + 1].strip():
+            pages.append(current_page)
+    clean = re.sub(r"\n{3,}", "\n\n", PAGE_MARKER.sub("", raw)).strip()
+    if not pages:
+        return clean, None, None, current_page
+    return clean, min(pages), max(pages), current_page
+
+
 def get_overlap_text(text, overlap):
     """Return the last `overlap` characters of text, starting at a word boundary."""
     if overlap <= 0 or not text:
@@ -91,7 +114,7 @@ def add_overlap(section_chunks, overlap):
     return result
 
 
-def chunk_document(text, chunk_size=850, overlap=150):
+def chunk_document(text, chunk_size=1000, overlap=150):
 
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be >= 0 and smaller than chunk_size")
@@ -105,6 +128,7 @@ def chunk_document(text, chunk_size=850, overlap=150):
         logger.info("Sections detected: %d", len(sections))
 
         chunks = []
+        current_page = None   # page in effect while walking through the document
 
         for section in sections:
 
@@ -152,13 +176,28 @@ def chunk_document(text, chunk_size=850, overlap=150):
             if current_chunk:
                 section_chunks.append(current_chunk)
 
+            # Work out the page(s) of each chunk, then drop the page markers
+            annotated = []
+            for raw in section_chunks:
+                clean, page_start, page_end, current_page = strip_page_markers(raw, current_page)
+                if clean:
+                    annotated.append((clean, page_start, page_end))
+
             # Carry context across chunk boundaries inside this section
-            chunks.extend(add_overlap(section_chunks, overlap))
+            texts = add_overlap([a[0] for a in annotated], overlap)
+            for text_with_overlap, (_, page_start, page_end) in zip(texts, annotated):
+                chunks.append({
+                    "text": text_with_overlap,
+                    "page_start": page_start,
+                    "page_end": page_end,
+                })
 
         result = [
             {
                 "chunk_id": index + 1,
-                "text": chunk
+                "text": chunk["text"],
+                "page_start": chunk["page_start"],
+                "page_end": chunk["page_end"],
             }
             for index, chunk in enumerate(chunks)
         ]

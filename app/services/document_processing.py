@@ -10,7 +10,8 @@ setup_logging()
 logger = logging.getLogger(__name__)
 
 def process_document(document):
-    text = load_document(document)
+    text = load_document(document,page_markers=True)
+    cleaned_text = clean_text(text)
     logger.info("Document Processed")
 
     cleaned_text = clean_text(text)
