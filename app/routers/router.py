@@ -47,8 +47,9 @@ def upload_document(document: UploadFile = File(...)):
 @app.post("/generate_answer")
 def answer(query: str = Form(...)):
     check_db_connection()
-    answer=generate_answer(query=query)
-    return  answer
+    answer,source, chunks_id, chunks =generate_answer(query=query)
+
+    return  answer,source
 
 @app.delete("/documents_delete/{filename}")
 def remove_document(filename: str):

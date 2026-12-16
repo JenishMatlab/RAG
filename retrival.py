@@ -1,12 +1,77 @@
-
 import logging
+import os
+import re
 import time
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
 from embed import DB_CONFIG
+from dotenv import load_dotenv
+load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+# Reciprocal Rank Fusion constant (60 is the standard value)
+RRF_K = os.getenv("RRF_K",60)
+
+_fts_ready = False
+
+
+def build_tsquery(query):
+    """
+    Turn a natural-language question into an OR tsquery string.
+    "What can the landlord do?" -> "What | can | the | landlord | do"
+    Postgres drops stop-words (what, can, the, do) itself, so only the
+    meaningful words are matched. OR is used so one missing word
+    does not return zero results.
+    """
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", query) if len(w) > 1]
+    seen, unique = set(), []
+    for word in words:
+        key = word.lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(word)
+    return " | ".join(unique)
+
+
+def reciprocal_rank_fusion(vector_ids, keyword_ids, k=int(RRF_K)):
+    """
+    Merge two ranked lists of ids. An id ranked high in either list (or
+    in both) gets a high fused score. Returns [(id, score), ...] best first.
+    """
+    scores = {}
+    for ranked in (vector_ids, keyword_ids):
+        for rank, item_id in enumerate(ranked, start=1):
+            scores[item_id] = scores.get(item_id, 0.0) + 1.0 / (k + rank)
+    return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
+
+
+def ensure_fts_column(conn):
+    """One-time setup: full-text column + GIN index on existing table."""
+    global _fts_ready
+    if _fts_ready:
+        return
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('document_embeddings')")
+        if cursor.fetchone()[0] is None:
+            return  # table not created yet (no documents uploaded)
+        cursor.execute(
+            """
+            ALTER TABLE document_embeddings
+            ADD COLUMN IF NOT EXISTS content_tsv tsvector
+            GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
+            """
+        )
+        cursor.execute(
+            """
+            CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx
+            ON document_embeddings USING GIN (content_tsv)
+            """
+        )
+    conn.commit()
+    _fts_ready = True
+
 
 class Retriever:
 
@@ -16,7 +81,11 @@ class Retriever:
 
         logger.info("Retriever initialized")
 
-    def search(self, query, top_k=5):
+    def search(self, query, top_k=5, candidates=20):
+        """
+        Hybrid search = semantic (pgvector) + keyword (Postgres full-text),
+        merged with Reciprocal Rank Fusion.
+        """
 
         start_time = time.perf_counter()
 
@@ -33,48 +102,82 @@ class Retriever:
             )
 
             query_vector = Vector(query_embedding.tolist())
+            tsquery = build_tsquery(query)
 
-            # 2. Connect to PostgreSQL
             with psycopg.connect(**DB_CONFIG) as conn:
 
                 register_vector(conn)
+                ensure_fts_column(conn)
 
                 with conn.cursor() as cursor:
 
-                    # 3. Perform cosine similarity search
+                    # 2a. Semantic candidates (cosine distance)
                     cursor.execute(
                         """
-                        SELECT
-                            id,
-                            chunk_id,
-                            source,
-                            content,
-                            embedding <=> %s AS distance
+                        SELECT id, chunk_id, source, content,
+                               embedding <=> %s AS distance
                         FROM document_embeddings
                         ORDER BY embedding <=> %s
                         LIMIT %s
                         """,
-                        (query_vector, query_vector, top_k)
+                        (query_vector, query_vector, candidates)
                     )
+                    vector_rows = cursor.fetchall()
 
-                    rows = cursor.fetchall()
+                    # 2b. Keyword candidates (full-text search)
+                    keyword_rows = []
+                    if tsquery:
+                        cursor.execute(
+                            """
+                            SELECT id, chunk_id, source, content,
+                                   embedding <=> %s AS distance
+                            FROM document_embeddings
+                            WHERE content_tsv @@ to_tsquery('english', %s)
+                            ORDER BY ts_rank_cd(
+                                content_tsv, to_tsquery('english', %s)
+                            ) DESC
+                            LIMIT %s
+                            """,
+                            (query_vector, tsquery, tsquery, candidates)
+                        )
+                        keyword_rows = cursor.fetchall()
+
+            # 3. Fuse the two rankings
+            rows_by_id = {row[0]: row for row in vector_rows}
+            rows_by_id.update({row[0]: row for row in keyword_rows})
+
+            vector_ids = [row[0] for row in vector_rows]
+            keyword_ids = [row[0] for row in keyword_rows]
+            fused = reciprocal_rank_fusion(vector_ids, keyword_ids)[:top_k]
 
             # 4. Format results
             results = []
-
-            for row in rows:
+            for item_id, score in fused:
+                row = rows_by_id[item_id]
                 results.append({
                     "id": row[0],
                     "chunk_id": row[1],
                     "source": row[2],
                     "content": row[3],
-                    "similarity": round(1 - row[4], 4)
+                    "similarity": round(1 - row[4], 4),
+                    "score": round(score, 5),
+                    "vector_rank": (
+                        vector_ids.index(item_id) + 1
+                        if item_id in vector_ids else None
+                    ),
+                    "keyword_rank": (
+                        keyword_ids.index(item_id) + 1
+                        if item_id in keyword_ids else None
+                    ),
                 })
 
             latency = time.perf_counter() - start_time
 
             logger.info(
-                "Retrieval completed | Results: %d | Latency: %.3f seconds",
+                "Hybrid retrieval completed | Semantic: %d | Keyword: %d | "
+                "Results: %d | Latency: %.3f seconds",
+                len(vector_rows),
+                len(keyword_rows),
                 len(results),
                 latency
             )
