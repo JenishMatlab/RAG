@@ -2,9 +2,9 @@ from pathlib import Path
 import os
 from fastapi import HTTPException
 import shutil
-from logging_config import setup_logging
+from configs.logging_config import setup_logging
 import logging
-from db_config import DB_CONFIG
+from configs.db_config import DB_CONFIG
 import psycopg
 
 setup_logging()
@@ -66,7 +66,7 @@ def upload_documents(document):
 def check_db_connection():
     """Fail fast (503) if the vector database is unreachable, before saving anything."""
     import psycopg
-    from db_config import DB_CONFIG
+    from configs.db_config import DB_CONFIG
     try:
         with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
             conn.execute("SELECT 1")

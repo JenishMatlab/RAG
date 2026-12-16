@@ -4,10 +4,13 @@ import time
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from embed import DB_CONFIG
 from reranker import CrossEncoderReranker
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer("rag")
 
 # Reciprocal Rank Fusion constant (60 is the standard value)
 RRF_K = 60
@@ -90,18 +93,24 @@ class Retriever:
         """
 
         start_time = time.perf_counter()
+        search_span = tracer.start_span("rag.retrieval.search")
 
         try:
             if not query or not query.strip():
                 raise ValueError("Search query cannot be empty")
 
             # 1. Generate query embedding
-            query_embedding = self.model.encode(
-                query,
-                convert_to_numpy=True,
-                normalize_embeddings=True,
-                show_progress_bar=False
-            )
+            with tracer.start_as_current_span("rag.retrieval.query_embedding") as embedding_span:
+                query_embedding = self.model.encode(
+                    query,
+                    convert_to_numpy=True,
+                    normalize_embeddings=True,
+                    show_progress_bar=False
+                )
+                embedding_span.set_attribute(
+                    "embedding.query_dimensions",
+                    int(len(query_embedding)),
+                )
 
             query_vector = Vector(query_embedding.tolist())
             tsquery = build_tsquery(query)
@@ -151,6 +160,15 @@ class Retriever:
             vector_ids = [row[0] for row in vector_rows]
             keyword_ids = [row[0] for row in keyword_rows]
             fused = reciprocal_rank_fusion(vector_ids, keyword_ids)[:candidates]
+            search_span.set_attribute(
+                "retrieval.vector_candidate_count",
+                len(vector_rows),
+            )
+            search_span.set_attribute(
+                "retrieval.keyword_candidate_count",
+                len(keyword_rows),
+            )
+            search_span.set_attribute("retrieval.fused_candidate_count", len(fused))
 
             # 4. Format the fused candidate pool
             results = []
@@ -181,6 +199,11 @@ class Retriever:
                 results = results[:top_k]
 
             latency = time.perf_counter() - start_time
+            search_span.set_attribute("retrieval.returned_count", len(results))
+            search_span.set_attribute(
+                "retrieval.search_latency_seconds",
+                round(latency, 2),
+            )
 
             logger.info(
                 "Hybrid retrieval completed | Semantic: %d | Keyword: %d | "
@@ -191,8 +214,12 @@ class Retriever:
                 latency
             )
 
+            search_span.end()
             return results
 
-        except Exception:
+        except Exception as exc:
+            search_span.record_exception(exc)
+            search_span.set_status(Status(StatusCode.ERROR))
+            search_span.end()
             logger.exception("Document retrieval failed")
             raise

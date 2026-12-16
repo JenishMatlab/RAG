@@ -1,16 +1,19 @@
 
 from fastapi import File
 from fastapi import FastAPI, UploadFile, Form, HTTPException
-from app.services.document_services import get_all_documents,upload_documents,_doc_directory,_file_path,delete_document,check_db_connection
+from app.services.document_services import get_all_documents,upload_documents, \
+    _file_path,delete_document,check_db_connection
 from app.services.document_processing import process_document
-from pathlib import Path
 from app.services.generation_services import generate_answer
 import logging
-from logging_config import setup_logging
+from configs.logging_config import setup_logging
+from app.observability.tracing import setup_tracing
 
 setup_logging()
 logger = logging.getLogger(__name__)
 app = FastAPI(title="RAG")
+
+tracer_provider = setup_tracing()
 @app.get("/")
 def home():
     return {

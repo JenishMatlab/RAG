@@ -2,3 +2,6 @@ docling
 psycopg[binary]
 pgvector
 sentence-transformers
+arize-phoenix
+openinference-instrumentation-groq
+opentelemetry-api
