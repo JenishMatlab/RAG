@@ -28,8 +28,8 @@ def test_retrieve_chunks_reranks_and_returns_top_five(monkeypatch):
         def __init__(self, model, use_reranker):
             calls["retriever_init"] = (model, use_reranker)
 
-        def search(self, query, top_k):
-            calls["search"] = (query, top_k)
+        def search(self, query, user_id, top_k):
+            calls["search"] = (query, user_id, top_k)
             return results
 
     class FakeReranker:
@@ -43,10 +43,10 @@ def test_retrieve_chunks_reranks_and_returns_top_five(monkeypatch):
     monkeypatch.setattr(services, "Retriever", FakeRetriever)
     monkeypatch.setattr(services, "CrossEncoderReranker", FakeReranker)
 
-    content, metadata = services.retrieve_chunks("question")
+    content, metadata = services.retrieve_chunks("question", 7)
 
     assert calls["retriever_init"] == ("embedding-model", False)
-    assert calls["search"] == ("question", 20)
+    assert calls["search"] == ("question", 7, 20)
     assert calls["rerank"] == ("question", results)
     assert content == [f"chunk {index}" for index in reversed(range(7))][:5]
     assert metadata == list(reversed(results))[:5]
@@ -58,10 +58,15 @@ def test_generate_answer_returns_answer_and_aligned_sources(monkeypatch):
         {"source": "one.pdf", "chunk_id": 4, "content": "First"},
         {"source": "one.pdf", "chunk_id": 9, "content": "Second"},
     ]
-    monkeypatch.setattr(services, "retrieve_chunks", lambda query: (["First", "Second"], metadata))
+    monkeypatch.setattr(
+        services,
+        "retrieve_chunks",
+        lambda query, user_id: (["First", "Second"], metadata),
+    )
     monkeypatch.setattr(services, "generator", lambda content, query: "Answer")
 
-    result = services.generate_answer("question")
+    monkeypatch.setattr(services, "save_chat", lambda *args: None)
+    result = services.generate_answer("question", 7)
 
     assert result.Answer == "Answer"
     assert result.Source == ["one.pdf"]

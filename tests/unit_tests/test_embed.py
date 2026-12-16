@@ -75,9 +75,10 @@ def make_store(model):
 def test_store_chunks_skips_empty_input(monkeypatch):
     model = FakeModel()
     store = make_store(model)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
     monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("unexpected DB connection"))
 
-    assert store.store_chunks([], "source.pdf") is None
+    assert store.store_chunks([], 7) is None
     assert model.calls == []
 
 
@@ -87,30 +88,35 @@ def test_store_chunks_persists_content_source_and_page_metadata(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: connection)
     monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
     chunks = [
         {"chunk_id": 4, "text": "First", "page_start": 1, "page_end": 2},
         {"chunk_id": 5, "text": "Second", "page_start": 3, "page_end": 3},
     ]
 
-    store.store_chunks(chunks, "source.pdf")
+    store.store_chunks(chunks, 42)
 
     assert model.calls[0][0] == ["First", "Second"]
     assert model.calls[0][1]["normalize_embeddings"] is True
     records = connection.cursor_instance.records
-    assert [record[:5] for record in records] == [
-        (4, "source.pdf", "First", 1, 2),
-        (5, "source.pdf", "Second", 3, 3),
+    assert [record[:4] for record in records] == [
+        (4, "First", 1, 2),
+        (5, "Second", 3, 3),
     ]
-    assert len(connection.cursor_instance.executed) == 3
+    for record, expected in zip(records, [[0.1, 0.2], [0.3, 0.4]]):
+        assert record[4].to_list() == pytest.approx(expected)
+    assert [record[5] for record in records] == [42, 42]
+    assert connection.cursor_instance.executed == []
 
 
 def test_store_chunks_rejects_wrong_embedding_dimension_before_connect(monkeypatch):
     model = FakeModel(FakeMatrix([[0.1, 0.2, 0.3]]))
     store = make_store(model)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
     monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("DB should not be reached"))
 
     with pytest.raises(ValueError, match="Expected 2 dimensions"):
-        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], 7)
 
 
 def test_store_chunks_retries_transient_embedding_failure(monkeypatch):
@@ -131,8 +137,9 @@ def test_store_chunks_retries_transient_embedding_failure(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: connection)
     monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
 
-    store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+    store.store_chunks([{"chunk_id": 1, "text": "content"}], 7)
 
     assert model.calls == 2
 
@@ -140,15 +147,17 @@ def test_store_chunks_retries_transient_embedding_failure(monkeypatch):
 def test_store_chunks_does_not_retry_invalid_embedding_dimension(monkeypatch):
     model = FakeModel(FakeMatrix([[0.1, 0.2, 0.3]]))
     store = make_store(model)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
     monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("DB should not be reached"))
 
     with pytest.raises(ValueError, match="Expected 2 dimensions"):
-        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], 7)
 
 
 def test_store_chunks_propagates_database_errors(monkeypatch):
     store = make_store(FakeModel())
     monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+    monkeypatch.setattr(embed, "ensure_embedding_schema", lambda dimension: None)
     monkeypatch.setattr(
         embed.psycopg,
         "connect",
@@ -156,4 +165,4 @@ def test_store_chunks_propagates_database_errors(monkeypatch):
     )
 
     with pytest.raises(OSError, match="database unavailable"):
-        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], 7)

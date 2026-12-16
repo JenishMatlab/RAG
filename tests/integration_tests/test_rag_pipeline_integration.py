@@ -7,13 +7,18 @@ import pytest
 from dotenv import load_dotenv
 load_dotenv()
 
-import configs.db_config as db_config
+import configs.database as database_config
 import embed
 import llm
 import retrival
 import app.services.generation_services as generation_services
 from app.services.document_processing import process_document
-from tests.integration_tests.test_db_helper import RAGTestDatabase, TEST_DB_CONFIG
+from app.services.document_services import create_document_record, mark_document_ready
+from tests.integration_tests.test_db_helper import (
+    RAGTestDatabase,
+    TEST_DB_CONFIG,
+    get_test_user_id,
+)
 
 
 pytestmark = pytest.mark.integration
@@ -49,16 +54,16 @@ def test_live_generate_answer_pipeline(rag_test_database):
     if document is None:
         pytest.skip("No PDF document is available for the live pipeline test")
 
-    process_document(document)
-    answer, sources, chunk_ids, chunks = generation_services.generate_answer(
-        "What is the notice period?"
+    user_id = get_test_user_id(rag_test_database.config)
+    document_record = create_document_record(document.name, user_id)
+    process_document(document, document_record.id)
+    mark_document_ready(document_record.id, user_id)
+    answer = generation_services.generate_answer(
+        "What is the notice period?", user_id=user_id
     )
 
-    assert isinstance(answer, str)
-    assert answer
-    assert sources
-    assert chunk_ids
-    assert chunks
+    assert answer.Answer
+    assert answer.Source
 
 
 @pytest.mark.integration
@@ -77,28 +82,34 @@ def test_real_document_processing_retrieval_and_answer(rag_test_database, monkey
 
     monkeypatch.setattr(generation_services, "CrossEncoderReranker", NoOpReranker)
 
-    assert process_document(document) == "Embedding Processed"
+    user_id = get_test_user_id(rag_test_database.config)
+    document_record = create_document_record(document.name, user_id)
+    assert process_document(document, document_record.id) == "Embedding Processed"
+    mark_document_ready(document_record.id, user_id)
 
     store = embed.EmbeddingStore()
     retriever = retrival.Retriever(store.model, use_reranker=False)
-    results = retriever.search("lease notice", top_k=5, candidates=20)
+    results = retriever.search(
+        "lease notice", user_id=user_id, top_k=5, candidates=20
+    )
 
     assert results
     assert all("content" in result for result in results)
 
-    answer, sources, chunk_ids, chunks = generation_services.generate_answer(
-        "What does the lease say?"
+    answer = generation_services.generate_answer(
+        "What does the lease say?", user_id=user_id
     )
 
-    assert answer == "The test answer is lease notice."
-    assert sources
-    assert chunk_ids
-    assert chunks
+    assert answer.Answer == "The test answer is lease notice."
+    assert answer.Source
 
 
 @pytest.mark.integration
 def test_hybrid_search_storage_and_rrf(rag_test_database):
     store = embed.EmbeddingStore()
+    user_id = get_test_user_id(rag_test_database.config)
+    document_record = create_document_record("integration-lease.pdf", user_id)
+    mark_document_ready(document_record.id, user_id)
     chunks = [
         {
             "chunk_id": 1,
@@ -113,12 +124,21 @@ def test_hybrid_search_storage_and_rrf(rag_test_database):
             "page_end": 2,
         },
     ]
-    store.store_chunks(chunks, source="/documents/integration-lease.pdf")
+    store.store_chunks(
+        chunks,
+        document_id=document_record.id,
+    )
 
     retriever = retrival.Retriever(store.model, use_reranker=False)
-    results = retriever.search("landlord lease termination notice", top_k=2, candidates=10)
+    results = retriever.search(
+        "landlord lease termination notice",
+        user_id=user_id,
+        top_k=2,
+        candidates=10,
+    )
 
     assert results
+    assert results[0]["source"] == "integration-lease.pdf"
     assert results[0]["content"] .startswith("The landlord")
     assert results[0]["score"] >= 0
 
@@ -130,8 +150,8 @@ class RAGPipelineUnittest(unittest.TestCase):
         self.database = RAGTestDatabase(TEST_DB_CONFIG)
         self.database.setup()
 
-        db_config.DB_CONFIG.clear()
-        db_config.DB_CONFIG.update(self.database.config)
+        database_config.DB_CONFIG.clear()
+        database_config.DB_CONFIG.update(self.database.config)
         embed.DB_CONFIG.clear()
         embed.DB_CONFIG.update(self.database.config)
         retrival.DB_CONFIG.clear()
@@ -145,6 +165,9 @@ class RAGPipelineUnittest(unittest.TestCase):
 
     def test_rrf_and_database_round_trip(self):
         store = embed.EmbeddingStore()
+        user_id = get_test_user_id(self.database.config)
+        document_record = create_document_record("unittest-lease.pdf", user_id)
+        mark_document_ready(document_record.id, user_id)
         store.store_chunks(
             [{
                 "chunk_id": 7,
@@ -152,22 +175,31 @@ class RAGPipelineUnittest(unittest.TestCase):
                 "page_start": 1,
                 "page_end": 1,
             }],
-            source="/documents/unittest-lease.pdf",
+            document_id=document_record.id,
         )
 
         with psycopg.connect(**self.database.config) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT chunk_id, source, content FROM document_embeddings"
+                    """
+                    SELECT embedding.chunk_id, document.filename, embedding.content
+                    FROM document_embeddings AS embedding
+                    JOIN documents AS document ON document.id = embedding.document_id
+                    """
                 )
                 row = cursor.fetchone()
 
         self.assertIsNotNone(row)
         self.assertEqual(row[0], 7)
-        self.assertEqual(row[1], "/documents/unittest-lease.pdf")
+        self.assertEqual(row[1], "unittest-lease.pdf")
 
         retriever = retrival.Retriever(store.model, use_reranker=False)
-        results = retriever.search("lease written notice", top_k=1, candidates=5)
+        results = retriever.search(
+            "lease written notice",
+            user_id=user_id,
+            top_k=1,
+            candidates=5,
+        )
         self.assertTrue(results)
 
 

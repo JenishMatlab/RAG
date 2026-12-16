@@ -1,10 +1,12 @@
 import logging
+import os
 import time
 from pprint import pprint
 from configs.logging_config import setup_logging
 from embed import EmbeddingStore
 from retrival import Retriever
-from app.services.document_services import _file_path,get_all_documents
+from app.services.document_services import get_all_documents
+from app.services.auth_services import get_user
 from reranker import CrossEncoderReranker
 ce=CrossEncoderReranker()
 
@@ -21,40 +23,22 @@ if __name__ == "__main__":
     logger.info("=" * 60)
 
     try:
-        for file_name in get_all_documents()["documents"]:
-            file_path = _file_path(file_name)
-            # Step 1: PDF Loading
-            # content = load_document(file_path)
-            #
-            # # Step 2: Text Cleaning
-            # cleaned_content = clean_text(content)
-            #
-            # # Step 3: Text Chunking
-            # chunks = chunk_document(
-            #     cleaned_content,
-            #     chunk_size=1000,
-            #     overlap=150
-            # )
-            #
-            # logger.info("Final chunk count: %d", len(chunks))
+        owner_username = os.getenv("RAG_OWNER_USERNAME")
+        owner = get_user(owner_username) if owner_username else None
+        if owner is None:
+            raise RuntimeError("Set RAG_OWNER_USERNAME to an existing account")
+        if not get_all_documents(owner.id)["documents"]:
+            raise RuntimeError(f"No processed documents found for {owner_username}")
 
-        # Step 4: Embed chunks and persist them to PostgreSQL/pgvector
-            embedding_store = EmbeddingStore()
-        #     embedding_store.store_chunks(chunks, source=file_path)
-            #logger.info("Chunk embeddings stored in PostgreSQL")
-            retriever = Retriever(embedding_store.model)
-            query= input("User:")
-            results=retriever.search(query)
-            logger.info("Retrieval done")
-            results=ce.rerank(query,results)
-            logger.info("RERANK done")
-            pprint(results)
-
-            logger.info("Pipeline completed successfully")
-            # content = [item["content"] for item in results]
-            # answer= generator(content,query)
-            # logger.info("Answer generated")
-            # print(answer)
+        embedding_store = EmbeddingStore()
+        retriever = Retriever(embedding_store.model)
+        query = input("User:")
+        results = retriever.search(query, user_id=owner.id)
+        logger.info("Retrieval done")
+        results = ce.rerank(query, results)
+        logger.info("RERANK done")
+        pprint(results)
+        logger.info("Pipeline completed successfully")
 
     except Exception:
         logger.exception("RAG pipeline failed")

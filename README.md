@@ -29,6 +29,11 @@ POSTGRES_DB=postgres
 POSTGRES_USER=postgres
 POSTGRES_PASSWORD=change-me
 
+# OAuth2 bearer tokens (generate a unique secret with: openssl rand -hex 32)
+SECRET_KEY=replace-with-a-random-secret
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+
 # RAG models and Groq
 GROQ_API_KEY=your-groq-api-key
 GROQ_MODEL_NAME=your-groq-generation-model
@@ -44,6 +49,8 @@ GROQ_JUDGE_MODEL=your-groq-judge-model
 ```
 
 `DB_HOST` and `DB_PORT` default to `localhost` and `5432`. The database name, user, and password are read from `DB_NAME`, `DB_USER`, and `DB_PASSWORD` when set; otherwise they fall back to `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`. `JUDGE_REASONING_EFFORT` is an optional evaluation setting.
+
+`SECRET_KEY` is required to issue and validate JWT access tokens. Keep it private and stable across application restarts. New accounts are stored in the `app_users` table with Argon2-hashed passwords.
 
 ## Start Services
 
@@ -79,11 +86,25 @@ All endpoints are served from `http://localhost:8000`.
 
 ### List uploaded documents
 
+Register an account, then exchange its credentials for a bearer token. Registration is open in this starter API; add an approval or invite flow before exposing it publicly.
+
 ```bash
-curl http://localhost:8000/documents
+curl -X POST http://localhost:8000/users/register \
+	-H "Content-Type: application/json" \
+	-d '{"username":"alice","password":"a-long-password"}'
+
+curl -X POST http://localhost:8000/token \
+	-d "username=alice&password=a-long-password"
 ```
 
-Returns a JSON object with `total_documents` and a list of document filenames.
+Use the returned `access_token` in the `Authorization` header for the document, chat, and answer endpoints below. The OAuth2 password flow is available in `/docs` as well.
+
+```bash
+curl http://localhost:8000/documents \
+	-H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Returns a JSON object with `total_documents` and a list of this user's document filenames.
 
 ### Upload a PDF
 
@@ -91,10 +112,11 @@ The multipart form field must be named `document`.
 
 ```bash
 curl -X POST http://localhost:8000/documents_upload \
+	-H "Authorization: Bearer $ACCESS_TOKEN" \
 	-F "document=@/absolute/path/to/lease.pdf"
 ```
 
-The API extracts and cleans the PDF text, chunks it, generates embeddings, and stores the chunks in PostgreSQL. Only PDF files are accepted. Duplicate filenames are rejected.
+The API stages the PDF in a temporary file for extraction, then deletes that temporary file after processing. It stores document metadata and extracted chunks in PostgreSQL. Only PDF files are accepted. Duplicate filenames are rejected per user; document metadata and vector rows are isolated by user.
 
 ### Ask a question
 
@@ -102,19 +124,28 @@ The request uses URL-encoded form data with a `query` field.
 
 ```bash
 curl -X POST http://localhost:8000/generate_answer \
+	-H "Authorization: Bearer $ACCESS_TOKEN" \
 	--data-urlencode "query=What are the tenant's repair responsibilities?"
 ```
 
-The JSON response contains the generated answer and the source filenames used for it.
+The JSON response contains the generated answer and the source filenames used for it. Each question and answer is saved to that user's chat history.
+
+### List chat history
+
+```bash
+curl http://localhost:8000/chats \
+	-H "Authorization: Bearer $ACCESS_TOKEN"
+```
 
 ### Delete a document
 
 ```bash
 curl -X DELETE \
-	"http://localhost:8000/documents_delete/lease.pdf"
+	"http://localhost:8000/documents_delete/lease.pdf" \
+	-H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-This removes the PDF and its indexed chunks. URL-encode spaces or other special characters in filenames.
+This removes the document metadata and its indexed chunks. URL-encode spaces or other special characters in filenames.
 
 ## RAG Workflow
 
@@ -124,7 +155,7 @@ This removes the PDF and its indexed chunks. URL-encode spaces or other special 
 4. Retrieval combines vector similarity and PostgreSQL full-text search using reciprocal-rank fusion. The default retriever returns up to five results from a pool of up to 20 candidates.
 5. A cross-encoder reranks candidates; the answer workflow passes the top five chunks to the Groq generation model.
 
-The database table and full-text index are created as needed by the application. Keep uploaded documents in the `documents/` directory; it is ignored by Git.
+SQLAlchemy ORM manages users, document metadata, and chat history; pgvector tables and similarity queries use direct `psycopg` SQL. Database tables and indexes are created as needed by the application. Vector rows reference their document metadata record, and retrieval returns its filename as the source. Existing vector rows with an owner and source filename are backfilled to document metadata; rows without a known owner or filename remain inaccessible. Existing local PDF files are not imported automatically.
 
 ## Phoenix Observability
 
@@ -172,5 +203,7 @@ python eval/answer_eval.py
 # Reuse saved RAG outputs and only evaluate missing/failed answers
 python eval/answer_eval.py --skip-rag
 ```
+
+Set `RAG_OWNER_USERNAME` to an existing account to scope evaluation and the interactive `main.py` retrieval script to that user's documents.
 
 Results are written under `eval/results/` by default. Use `--help` to see options for output directories, retrieval depth, concurrency, rate limits, and caching. `PROMPT_VERSION` should be changed when the judge prompt changes so stale cached judgements are not reused.

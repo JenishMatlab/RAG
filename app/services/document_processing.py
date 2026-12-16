@@ -13,7 +13,7 @@ setup_logging()
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("rag")
 
-def process_document(document):
+def process_document(document, document_id):
     process_start = time.perf_counter()
     with tracer.start_as_current_span("rag.document.process") as process_span:
         process_span.set_attribute("document.filename", Path(document).name)
@@ -49,7 +49,10 @@ def process_document(document):
             raise ValueError("No text could be extracted from the document")
         with tracer.start_as_current_span("rag.document.embedding_and_storage") as embedding_span:
             embedding = EmbeddingStore()
-            embedding.store_chunks(chunks,source=str(document))
+            embedding.store_chunks(
+                chunks,
+                document_id=document_id,
+            )
             embedding_span.set_attribute("embedding.chunk_count", len(chunks))
         logger.info("Embedding Processed")
         process_span.set_attribute(

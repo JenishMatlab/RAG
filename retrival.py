@@ -6,7 +6,7 @@ from pgvector import Vector
 from pgvector.psycopg import register_vector
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
-from embed import DB_CONFIG
+from configs.database import DB_CONFIG, ensure_auth_schema, ensure_retrieval_schema
 from reranker import CrossEncoderReranker
 from utils.retry_utils import retry_sync, is_model_retryable, is_database_retryable
 
@@ -54,25 +54,7 @@ def ensure_fts_column(conn):
     global _fts_ready
     if _fts_ready:
         return
-    with conn.cursor() as cursor:
-        cursor.execute("SELECT to_regclass('document_embeddings')")
-        if cursor.fetchone()[0] is None:
-            return  # table not created yet (no documents uploaded)
-        cursor.execute(
-            """
-            ALTER TABLE document_embeddings
-            ADD COLUMN IF NOT EXISTS content_tsv tsvector
-            GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
-            """
-        )
-        cursor.execute(
-            """
-            CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx
-            ON document_embeddings USING GIN (content_tsv)
-            """
-        )
-    conn.commit()
-    _fts_ready = True
+    _fts_ready = ensure_retrieval_schema(conn)
 
 
 class Retriever:
@@ -87,7 +69,7 @@ class Retriever:
 
         logger.info("Retriever initialized")
 
-    def search(self, query, top_k=5, candidates=20):
+    def search(self, query, user_id, top_k=5, candidates=20):
         """
         Hybrid search = semantic (pgvector) + keyword (Postgres full-text),
         merged with Reciprocal Rank Fusion.
@@ -128,13 +110,17 @@ class Retriever:
                     with conn.cursor() as cursor:
                         cursor.execute(
                             """
-                            SELECT id, chunk_id, source, content, page_start, page_end,
-                                   embedding <=> %s AS distance
-                            FROM document_embeddings
-                            ORDER BY embedding <=> %s
+                            SELECT embedding.id, embedding.chunk_id, document.filename,
+                                embedding.content, embedding.page_start, embedding.page_end,
+                                embedding.embedding <=> %s AS distance
+                            FROM document_embeddings AS embedding
+                            JOIN documents AS document ON document.id = embedding.document_id
+                            WHERE document.user_id = %s
+                              AND document.status = 'ready'
+                            ORDER BY embedding.embedding <=> %s
                             LIMIT %s
                             """,
-                            (query_vector, query_vector, candidates),
+                            (query_vector, user_id, query_vector, candidates),
                         )
                         vector_rows = cursor.fetchall()
 
@@ -142,16 +128,20 @@ class Retriever:
                         if tsquery:
                             cursor.execute(
                                 """
-                                SELECT id, chunk_id, source, content, page_start, page_end,
-                                       embedding <=> %s AS distance
-                                FROM document_embeddings
-                                WHERE content_tsv @@ to_tsquery('english', %s)
+                                    SELECT embedding.id, embedding.chunk_id, document.filename,
+                                        embedding.content, embedding.page_start, embedding.page_end,
+                                        embedding.embedding <=> %s AS distance
+                                    FROM document_embeddings AS embedding
+                                    JOIN documents AS document ON document.id = embedding.document_id
+                                    WHERE document.user_id = %s
+                                      AND document.status = 'ready'
+                                      AND embedding.content_tsv @@ to_tsquery('english', %s)
                                 ORDER BY ts_rank_cd(
-                                    content_tsv, to_tsquery('english', %s)
+                                     embedding.content_tsv, to_tsquery('english', %s)
                                 ) DESC
                                 LIMIT %s
                                 """,
-                                (query_vector, tsquery, tsquery, candidates),
+                                (query_vector, user_id, tsquery, tsquery, candidates),
                             )
                             keyword_rows = cursor.fetchall()
 
