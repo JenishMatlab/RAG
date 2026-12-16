@@ -113,6 +113,39 @@ def test_store_chunks_rejects_wrong_embedding_dimension_before_connect(monkeypat
         store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
 
 
+def test_store_chunks_retries_transient_embedding_failure(monkeypatch):
+    class FlakyModel:
+        def __init__(self):
+            self.calls = 0
+
+        def encode(self, texts, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary encoding failure")
+            return FakeMatrix([[0.1, 0.2]])
+
+    monkeypatch.setenv("MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("RETRY_DELAY_SECONDS", "0")
+    model = FlakyModel()
+    store = make_store(model)
+    connection = FakeConnection()
+    monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: connection)
+    monkeypatch.setattr(embed, "register_vector", lambda conn: None)
+
+    store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+
+    assert model.calls == 2
+
+
+def test_store_chunks_does_not_retry_invalid_embedding_dimension(monkeypatch):
+    model = FakeModel(FakeMatrix([[0.1, 0.2, 0.3]]))
+    store = make_store(model)
+    monkeypatch.setattr(embed.psycopg, "connect", lambda **kwargs: pytest.fail("DB should not be reached"))
+
+    with pytest.raises(ValueError, match="Expected 2 dimensions"):
+        store.store_chunks([{"chunk_id": 1, "text": "content"}], "source.pdf")
+
+
 def test_store_chunks_propagates_database_errors(monkeypatch):
     store = make_store(FakeModel())
     monkeypatch.setattr(embed, "register_vector", lambda conn: None)

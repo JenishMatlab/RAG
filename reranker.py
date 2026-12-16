@@ -2,6 +2,7 @@ import logging
 import threading
 import time
 import os
+from utils.retry_utils import retry_sync, is_model_retryable
 from dotenv import load_dotenv
 load_dotenv()
 from pathlib import Path
@@ -30,9 +31,13 @@ class CrossEncoderReranker:
             if self.model_name not in self._models:
                 from sentence_transformers import CrossEncoder
 
-                self._models[self.model_name] = CrossEncoder(
-                    self.model_name,
-                    max_length=512,
+                self._models[self.model_name] = retry_sync(
+                    lambda: CrossEncoder(
+                        self.model_name,
+                        max_length=512,
+                    ),
+                    is_model_retryable,
+                    "Reranker model loading",
                 )
             self._model = self._models[self.model_name]
 
@@ -67,10 +72,14 @@ class CrossEncoderReranker:
             for candidate in candidates
         ]
         start_time = time.perf_counter()
-        raw_scores = self._get_model().predict(
-            pairs,
-            batch_size=self.batch_size,
-            show_progress_bar=False,
+        raw_scores = retry_sync(
+            lambda: self._get_model().predict(
+                pairs,
+                batch_size=self.batch_size,
+                show_progress_bar=False,
+            ),
+            is_model_retryable,
+            "Reranker inference",
         )
 
         if hasattr(raw_scores, "tolist"):

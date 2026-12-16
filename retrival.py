@@ -8,6 +8,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from embed import DB_CONFIG
 from reranker import CrossEncoderReranker
+from utils.retry_utils import retry_sync, is_model_retryable, is_database_retryable
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer("rag")
@@ -101,11 +102,15 @@ class Retriever:
 
             # 1. Generate query embedding
             with tracer.start_as_current_span("rag.retrieval.query_embedding") as embedding_span:
-                query_embedding = self.model.encode(
-                    query,
-                    convert_to_numpy=True,
-                    normalize_embeddings=True,
-                    show_progress_bar=False
+                query_embedding = retry_sync(
+                    lambda: self.model.encode(
+                        query,
+                        convert_to_numpy=True,
+                        normalize_embeddings=True,
+                        show_progress_bar=False,
+                    ),
+                    is_model_retryable,
+                    "Retrieval query embedding",
                 )
                 embedding_span.set_attribute(
                     "embedding.query_dimensions",
@@ -115,43 +120,48 @@ class Retriever:
             query_vector = Vector(query_embedding.tolist())
             tsquery = build_tsquery(query)
 
-            with psycopg.connect(**DB_CONFIG) as conn:
+            def search_once():
+                with psycopg.connect(**DB_CONFIG) as conn:
+                    register_vector(conn)
+                    ensure_fts_column(conn)
 
-                register_vector(conn)
-                ensure_fts_column(conn)
-
-                with conn.cursor() as cursor:
-
-                    # 2a. Semantic candidates (cosine distance)
-                    cursor.execute(
-                        """
-                        SELECT id, chunk_id, source, content, page_start, page_end,
-                               embedding <=> %s AS distance
-                        FROM document_embeddings
-                        ORDER BY embedding <=> %s
-                        LIMIT %s
-                        """,
-                        (query_vector, query_vector, candidates)
-                    )
-                    vector_rows = cursor.fetchall()
-
-                    # 2b. Keyword candidates (full-text search)
-                    keyword_rows = []
-                    if tsquery:
+                    with conn.cursor() as cursor:
                         cursor.execute(
                             """
                             SELECT id, chunk_id, source, content, page_start, page_end,
                                    embedding <=> %s AS distance
                             FROM document_embeddings
-                            WHERE content_tsv @@ to_tsquery('english', %s)
-                            ORDER BY ts_rank_cd(
-                                content_tsv, to_tsquery('english', %s)
-                            ) DESC
+                            ORDER BY embedding <=> %s
                             LIMIT %s
                             """,
-                            (query_vector, tsquery, tsquery, candidates)
+                            (query_vector, query_vector, candidates),
                         )
-                        keyword_rows = cursor.fetchall()
+                        vector_rows = cursor.fetchall()
+
+                        keyword_rows = []
+                        if tsquery:
+                            cursor.execute(
+                                """
+                                SELECT id, chunk_id, source, content, page_start, page_end,
+                                       embedding <=> %s AS distance
+                                FROM document_embeddings
+                                WHERE content_tsv @@ to_tsquery('english', %s)
+                                ORDER BY ts_rank_cd(
+                                    content_tsv, to_tsquery('english', %s)
+                                ) DESC
+                                LIMIT %s
+                                """,
+                                (query_vector, tsquery, tsquery, candidates),
+                            )
+                            keyword_rows = cursor.fetchall()
+
+                    return vector_rows, keyword_rows
+
+            vector_rows, keyword_rows = retry_sync(
+                search_once,
+                is_database_retryable,
+                "PostgreSQL hybrid retrieval",
+            )
 
             # 3. Fuse the two rankings
             rows_by_id = {row[0]: row for row in vector_rows}

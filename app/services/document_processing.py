@@ -7,6 +7,7 @@ from chunking import chunk_document
 from embed import EmbeddingStore
 from configs.logging_config import setup_logging
 import logging
+from utils.retry_utils import retry_sync, is_model_retryable
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -16,7 +17,11 @@ def process_document(document):
     process_start = time.perf_counter()
     with tracer.start_as_current_span("rag.document.process") as process_span:
         process_span.set_attribute("document.filename", Path(document).name)
-        text = load_document(document,page_markers=True)
+        text = retry_sync(
+            lambda: load_document(document, page_markers=True),
+            is_model_retryable,
+            "Document loading",
+        )
         cleaned_text = clean_text(text)
         logger.info("Document Processed")
 

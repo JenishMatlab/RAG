@@ -5,7 +5,7 @@ import json
 from app.services.document_services import get_all_documents,upload_documents, \
     _file_path,delete_document,check_db_connection
 from app.services.document_processing import process_document
-from app.services.generation_services import generate_answer
+from app.services.generation_services import AnswerResponse, generate_answer
 import logging
 from configs.logging_config import setup_logging
 from app.observability.tracing import setup_tracing
@@ -57,12 +57,10 @@ def upload_document(document: UploadFile = File(...)):
     return "Embeddings are successfully stored"
 
 
-@app.post("/generate_answer")
+@app.post("/generate_answer", response_model=AnswerResponse)
 def answer(query: str = Form(...)):
     check_db_connection()
-    answer,source, chunks_id, chunks =generate_answer(query=query)
-
-    return  answer,source
+    return generate_answer(query=query)
 
 @app.delete("/documents_delete/{filename}")
 def remove_document(filename: str):

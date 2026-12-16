@@ -102,6 +102,34 @@ def test_ensure_fts_column_returns_when_already_ready(monkeypatch):
     retrival.ensure_fts_column(object())
 
 
+def test_search_retries_transient_query_embedding_failure(monkeypatch):
+    monkeypatch.setenv("MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("RETRY_DELAY_SECONDS", "0")
+
+    class FlakyModel:
+        def __init__(self):
+            self.calls = 0
+
+        def encode(self, query, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary embedding failure")
+            return array("f", [0.1, 0.2])
+
+    vector_rows = [(1, 11, "one.pdf", "Result", 1, 1, 0.2)]
+    model = FlakyModel()
+    connection = FakeConnection(vector_rows, [])
+    monkeypatch.setattr(retrival.psycopg, "connect", lambda **kwargs: connection)
+    monkeypatch.setattr(retrival, "register_vector", lambda conn: None)
+    monkeypatch.setattr(retrival, "ensure_fts_column", lambda conn: None)
+
+    retriever = retrival.Retriever(model, use_reranker=False)
+    results = retriever.search("landlord", top_k=1, candidates=1)
+
+    assert len(results) == 1
+    assert model.calls == 2
+
+
 def test_search_rejects_blank_query_before_embedding():
     model = FakeModel()
     retriever = retrival.Retriever(model, use_reranker=False)

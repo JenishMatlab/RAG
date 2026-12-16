@@ -6,6 +6,7 @@ from configs.logging_config import setup_logging
 import logging
 from configs.db_config import DB_CONFIG
 import psycopg
+from utils.retry_utils import retry_sync, is_database_retryable
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -68,8 +69,15 @@ def check_db_connection():
     import psycopg
     from configs.db_config import DB_CONFIG
     try:
-        with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
-            conn.execute("SELECT 1")
+        def connect_once():
+            with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
+                conn.execute("SELECT 1")
+
+        retry_sync(
+            connect_once,
+            is_database_retryable,
+            "PostgreSQL connection",
+        )
     except Exception as exc:
         logger.error(f"Database not reachable: {exc}")
         raise HTTPException(
@@ -79,16 +87,23 @@ def check_db_connection():
 
 def delete_embeddings(source):
     """Remove all stored chunks for a document. Returns number of rows deleted."""
-    with psycopg.connect(**DB_CONFIG) as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT to_regclass('document_embeddings')")
-            if cursor.fetchone()[0] is None:
-                return 0
-            cursor.execute(
-                "DELETE FROM document_embeddings WHERE source = %s",
-                (str(source),),
-            )
-            return cursor.rowcount
+    def delete_once():
+        with psycopg.connect(**DB_CONFIG) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT to_regclass('document_embeddings')")
+                if cursor.fetchone()[0] is None:
+                    return 0
+                cursor.execute(
+                    "DELETE FROM document_embeddings WHERE source = %s",
+                    (str(source),),
+                )
+                return cursor.rowcount
+
+    return retry_sync(
+        delete_once,
+        is_database_retryable,
+        "PostgreSQL embedding deletion",
+    )
 
 
 def delete_file(filename):

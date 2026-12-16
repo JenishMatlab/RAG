@@ -106,6 +106,29 @@ def test_get_model_loads_and_caches_cross_encoder(monkeypatch):
     assert second._get_model() is loaded
     assert calls == [("test-reranker", 512)]
 
+def test_rerank_retries_transient_inference_failure(monkeypatch):
+    monkeypatch.setenv("MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("RETRY_DELAY_SECONDS", "0")
+
+    class FlakyCrossEncoder:
+        def __init__(self):
+            self.calls = 0
+
+        def predict(self, pairs, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("temporary reranker failure")
+            return [0.8]
+
+    model = FlakyCrossEncoder()
+    reranker = CrossEncoderReranker(model=model)
+
+    results = reranker.rerank("query", [{"content": "candidate"}])
+
+    assert results[0]["rerank_score"] == 0.8
+    assert model.calls == 2
+
+
 def test_reranker_requires_positive_batch_size():
     with pytest.raises(ValueError, match="batch_size"):
         CrossEncoderReranker(batch_size=0)
