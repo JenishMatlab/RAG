@@ -10,4 +10,7 @@ uvicorn[standard]
 python-multipart
 groq
 python-dotenv
-pydentic
+pwdlib[argon2]
+pydantic
+PyJWT
+SQLAlchemy>=2.0

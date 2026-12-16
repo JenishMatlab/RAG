@@ -196,8 +196,14 @@ def _handle_failure(exc, attempt, limiter, label):
 # --------------------------------------------------------------------------------------
 def retrieve_all(questions, top_k, use_reranker=True):
     """Run the real retriever once per question and return {id: record}."""
+    from app.services.auth_services import get_user
     from embed import EmbeddingStore   # imported lazily so a fully cached run needs no DB/model
     from retrival import Retriever
+
+    owner_username = os.getenv("RAG_OWNER_USERNAME")
+    owner = get_user(owner_username) if owner_username else None
+    if owner is None:
+        raise RuntimeError("Set RAG_OWNER_USERNAME to an existing account for retrieval evaluation")
 
     store = EmbeddingStore()           # load the embedding model once
     retriever = Retriever(store.model, use_reranker=use_reranker)
@@ -210,7 +216,9 @@ def retrieve_all(questions, top_k, use_reranker=True):
              "retrieved_chunks": [], "sources": [], "answer": "", "error": None,
              "retrieval_mode": retrieval_mode}
         try:
-            results = retriever.search(q["question"], top_k=top_k)
+            results = retriever.search(
+                q["question"], user_id=owner.id, top_k=top_k
+            )
             rec["retrieved_chunks"] = results
             rec["sources"] = sorted({r["source"] for r in results})
         except Exception as exc:

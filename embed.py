@@ -8,6 +8,7 @@ from sentence_transformers import SentenceTransformer
 from pgvector.psycopg import register_vector
 from pgvector import Vector
 from utils.retry_utils import retry_sync, is_model_retryable, is_database_retryable
+from configs.database import DB_CONFIG, ensure_embedding_schema
 from dotenv import load_dotenv
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
@@ -18,13 +19,6 @@ tracer = trace.get_tracer("rag")
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL_NAME")
 
-DB_CONFIG = {
-    "host": os.getenv("DB_HOST", "localhost"),
-    "port": int(os.getenv("DB_PORT", "5432")),
-    "dbname": os.getenv("DB_NAME") or os.getenv("POSTGRES_DB", "postgres"),
-    "user": os.getenv("DB_USER") or os.getenv("POSTGRES_USER", "postgres"),
-    "password": os.getenv("DB_PASSWORD") or os.getenv("POSTGRES_PASSWORD", ""),
-}
 class EmbeddingStore:
 
     def __init__(self):
@@ -44,7 +38,7 @@ class EmbeddingStore:
             self.dimension
         )
 
-    def store_chunks(self, chunks, source):
+    def store_chunks(self, chunks, document_id):
 
         pipeline_start = time.perf_counter()
 
@@ -104,44 +98,25 @@ class EmbeddingStore:
             storage_span = tracer.start_span("rag.embedding.persist")
 
             try:
+                retry_sync(
+                    lambda: ensure_embedding_schema(self.dimension),
+                    is_database_retryable,
+                    "PostgreSQL embedding schema setup",
+                )
+
                 def persist_once():
                     with psycopg.connect(**DB_CONFIG) as conn:
-                        with conn.cursor() as cursor:
-                            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector;")
-
                         register_vector(conn)
 
                         with conn.cursor() as cursor:
-                            cursor.execute(
-                                f"""
-                                CREATE TABLE IF NOT EXISTS document_embeddings (
-                                    id BIGSERIAL PRIMARY KEY,
-                                    chunk_id INTEGER NOT NULL,
-                                    source VARCHAR(500),
-                                    content TEXT NOT NULL,
-                                    page_start INTEGER,
-                                    page_end INTEGER,
-                                    embedding VECTOR({self.dimension}) NOT NULL,
-                                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                                );
-                                """
-                            )
-                            cursor.execute(
-                                """
-                                ALTER TABLE document_embeddings 
-                                ADD COLUMN IF NOT EXISTS page_start INTEGER,
-                                ADD COLUMN IF NOT EXISTS page_end INTEGER;
-                                """
-                            )
-
                             records = [
                                 (
                                     chunk["chunk_id"],
-                                    source,
                                     chunk["text"],
                                     chunk.get("page_start"),
                                     chunk.get("page_end"),
                                     Vector(embedding.tolist()),
+                                    document_id,
                                 )
                                 for chunk, embedding in zip(chunks, embeddings)
                             ]
@@ -149,7 +124,8 @@ class EmbeddingStore:
                             cursor.executemany(
                                 """
                                 INSERT INTO document_embeddings
-                                (chunk_id, source, content, page_start, page_end, embedding)
+                                (chunk_id, content, page_start, page_end, embedding,
+                                 document_id)
                                 VALUES (%s, %s, %s, %s, %s, %s)
                                 """,
                                 records,

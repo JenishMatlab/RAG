@@ -9,6 +9,7 @@ from reranker import CrossEncoderReranker
 from dotenv import load_dotenv
 from pathlib import Path
 from configs.logging_config import setup_logging
+from app.services.chat_services import save_chat
 setup_logging()
 import logging
 
@@ -26,12 +27,12 @@ class AnswerResponse(BaseModel):
         populate_by_name = True
 
 
-def retrieve_chunks(query):
+def retrieve_chunks(query, user_id):
     with tracer.start_as_current_span("rag.retrieval") as retrieval_span:
         embedding_store = EmbeddingStore()
         retriever = Retriever(embedding_store.model, use_reranker=False)
         retrieval_start = time.perf_counter()
-        results = retriever.search(query, top_k=20)
+        results = retriever.search(query, user_id=user_id, top_k=20)
         retrieval_span.set_attribute("retrieval.chunk_count", len(results))
         retrieval_span.set_attribute(
             "retrieval.chunks",
@@ -61,11 +62,11 @@ def retrieve_chunks(query):
     content = [item["content"] for item in results]
     return content,results
 
-def generate_answer(query):
+def generate_answer(query, user_id):
     answer_start = time.perf_counter()
     with tracer.start_as_current_span("rag.answer") as answer_span:
         answer_span.set_attribute("query.length_chars", len(query))
-        content,metadata = retrieve_chunks(query)
+        content,metadata = retrieve_chunks(query, user_id)
         generated_answer = generator(content,query)
         source =[Path(item["source"]).name for item in metadata]
         chunks_id =[item["chunk_id"] for item in metadata]
@@ -77,7 +78,9 @@ def generate_answer(query):
             "answer.total_latency_seconds",
             round(time.perf_counter() - answer_start, 2),
         )
-        return AnswerResponse(
+        response = AnswerResponse(
             Answer=generated_answer,
             Source=list(dict.fromkeys(source)),
         )
+        save_chat(user_id, query, response.Answer, response.Source)
+        return response

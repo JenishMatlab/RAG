@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-import configs.db_config as db_config
+import configs.database as database_config
 import embed
 import retrival
 import app.services.document_services as document_services
@@ -28,8 +28,8 @@ def rag_test_database():
 
     initialize_test_database(config)
 
-    db_config.DB_CONFIG.clear()
-    db_config.DB_CONFIG.update(config)
+    database_config.DB_CONFIG.clear()
+    database_config.DB_CONFIG.update(config)
     embed.DB_CONFIG.clear()
     embed.DB_CONFIG.update(config)
     retrival.DB_CONFIG.clear()

@@ -17,16 +17,16 @@ def test_process_document_loads_chunks_and_stores_them(monkeypatch, tmp_path):
     monkeypatch.setattr(document_processing, "chunk_document", fake_chunk_document)
 
     class FakeEmbeddingStore:
-        def store_chunks(self, actual_chunks, source):
-            observed["stored"] = (actual_chunks, source)
+        def store_chunks(self, actual_chunks, document_id):
+            observed["stored"] = (actual_chunks, document_id)
 
     monkeypatch.setattr(document_processing, "EmbeddingStore", FakeEmbeddingStore)
 
-    result = document_processing.process_document(document)
+    result = document_processing.process_document(document, 42)
 
     assert result == "Embedding Processed"
     assert observed["chunk_input"] == "Document text"
-    assert observed["stored"] == (chunks, str(document))
+    assert observed["stored"] == (chunks, 42)
 
 
 def test_process_document_retries_transient_document_load(monkeypatch, tmp_path):
@@ -46,12 +46,12 @@ def test_process_document_retries_transient_document_load(monkeypatch, tmp_path)
     monkeypatch.setattr(document_processing, "chunk_document", lambda text: [{"chunk_id": 1, "text": text}])
 
     class FakeEmbeddingStore:
-        def store_chunks(self, chunks, source):
+        def store_chunks(self, chunks, document_id):
             pass
 
     monkeypatch.setattr(document_processing, "EmbeddingStore", FakeEmbeddingStore)
 
-    result = document_processing.process_document(tmp_path / "sample.pdf")
+    result = document_processing.process_document(tmp_path / "sample.pdf", 42)
 
     assert result == "Embedding Processed"
     assert calls == 2
@@ -63,4 +63,4 @@ def test_process_document_rejects_documents_with_no_chunks(monkeypatch, tmp_path
     monkeypatch.setattr(document_processing, "chunk_document", lambda text: [])
 
     with pytest.raises(ValueError, match="No text could be extracted"):
-        document_processing.process_document(tmp_path / "empty.pdf")
+        document_processing.process_document(tmp_path / "empty.pdf", 42)

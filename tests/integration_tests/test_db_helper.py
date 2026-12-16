@@ -4,6 +4,11 @@ from contextlib import contextmanager
 import psycopg
 from psycopg import sql
 from dotenv import load_dotenv
+from sqlalchemy import select
+
+from app.models.models import UserRecord
+from configs.database import ensure_auth_schema, ensure_embedding_schema
+from configs.database import get_db_session
 
 load_dotenv()
 
@@ -53,21 +58,15 @@ def ensure_test_database(config=None):
 
 def initialize_test_database(config=None):
     ensure_test_database(config)
+    ensure_auth_schema(config)
+    ensure_embedding_schema(384, config)
     with connect(config) as connection:
         with connection.cursor() as cursor:
-            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector")
             cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS document_embeddings (
-                    id BIGSERIAL PRIMARY KEY,
-                    chunk_id INTEGER NOT NULL,
-                    source VARCHAR(500),
-                    content TEXT NOT NULL,
-                    page_start INTEGER,
-                    page_end INTEGER,
-                    embedding VECTOR(384) NOT NULL,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
+                INSERT INTO app_users (username, hashed_password)
+                VALUES ('test-user', 'test-hash')
+                ON CONFLICT (username) DO NOTHING
                 """
             )
 
@@ -75,7 +74,17 @@ def initialize_test_database(config=None):
 def reset_test_database(config=None):
     with connect(config) as connection:
         with connection.cursor() as cursor:
-            cursor.execute("TRUNCATE TABLE document_embeddings RESTART IDENTITY CASCADE")
+            cursor.execute(
+                "TRUNCATE TABLE document_embeddings, chat_history, documents "
+                "RESTART IDENTITY CASCADE"
+            )
+
+
+def get_test_user_id(config=None, username="test-user"):
+    with get_db_session(config) as session:
+        return session.scalar(
+            select(UserRecord.id).where(UserRecord.username == username)
+        )
 
 
 @contextmanager

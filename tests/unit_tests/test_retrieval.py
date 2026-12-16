@@ -3,6 +3,7 @@ from array import array
 import pytest
 
 import retrival
+from configs import database
 
 
 class FakeModel:
@@ -29,7 +30,14 @@ class FakeCursor:
 
     def execute(self, statement, params=None):
         self.executed.append((statement, params))
-        self.rows = self.keyword_rows if "WHERE content_tsv" in statement else self.vector_rows
+        if "information_schema.columns" in statement:
+            self.rows = [("document_id",), ("owner_username",), ("source",)]
+        elif "SELECT EXISTS" in statement:
+            self.rows = [(False,)]
+        elif "to_regclass" in statement:
+            self.rows = self.vector_rows
+        else:
+            self.rows = self.keyword_rows if "content_tsv @@" in statement else self.vector_rows
 
     def fetchall(self):
         return self.rows
@@ -71,6 +79,7 @@ def test_reciprocal_rank_fusion_combines_ranked_lists():
 
 def test_ensure_fts_column_skips_when_table_does_not_exist(monkeypatch):
     monkeypatch.setattr(retrival, "_fts_ready", False)
+    monkeypatch.setattr(database, "ensure_auth_schema", lambda: None)
     connection = FakeConnection([(None,)], [])
     connection.committed = False
 
@@ -83,15 +92,23 @@ def test_ensure_fts_column_skips_when_table_does_not_exist(monkeypatch):
 
 def test_ensure_fts_column_creates_column_and_index(monkeypatch):
     monkeypatch.setattr(retrival, "_fts_ready", False)
+    monkeypatch.setattr(database, "ensure_auth_schema", lambda: None)
     connection = FakeConnection([("document_embeddings",)], [])
     connection.committed = False
 
     retrival.ensure_fts_column(connection)
 
     statements = [statement for statement, _ in connection.cursor_instance.executed]
-    assert len(statements) == 3
-    assert "ALTER TABLE document_embeddings" in statements[1]
-    assert "CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx" in statements[2]
+    assert len(statements) == 14
+    assert "ALTER TABLE document_embeddings" in statements[2]
+    assert "information_schema.columns" in statements[3]
+    assert "INSERT INTO documents" in statements[4]
+    assert "UPDATE document_embeddings AS embedding" in statements[5]
+    assert "FOREIGN KEY (document_id) REFERENCES documents(id)" in statements[9]
+    assert "CREATE INDEX IF NOT EXISTS document_embeddings_document_idx" in statements[10]
+    assert "DROP COLUMN owner_username" in statements[11]
+    assert "DROP COLUMN source" in statements[12]
+    assert "CREATE INDEX IF NOT EXISTS document_embeddings_tsv_idx" in statements[13]
     assert connection.committed is True
     assert retrival._fts_ready is True
 
@@ -124,7 +141,7 @@ def test_search_retries_transient_query_embedding_failure(monkeypatch):
     monkeypatch.setattr(retrival, "ensure_fts_column", lambda conn: None)
 
     retriever = retrival.Retriever(model, use_reranker=False)
-    results = retriever.search("landlord", top_k=1, candidates=1)
+    results = retriever.search("landlord", user_id=1, top_k=1, candidates=1)
 
     assert len(results) == 1
     assert model.calls == 2
@@ -135,7 +152,7 @@ def test_search_rejects_blank_query_before_embedding():
     retriever = retrival.Retriever(model, use_reranker=False)
 
     with pytest.raises(ValueError, match="cannot be empty"):
-        retriever.search("  ")
+        retriever.search("  ", user_id=1)
 
     assert model.calls == []
 
@@ -156,7 +173,7 @@ def test_search_fuses_candidates_and_returns_rank_metadata(monkeypatch):
     monkeypatch.setattr(retrival, "ensure_fts_column", lambda conn: None)
 
     retriever = retrival.Retriever(model, use_reranker=False)
-    results = retriever.search("landlord rights", top_k=2, candidates=5)
+    results = retriever.search("landlord rights", user_id=1, top_k=2, candidates=5)
 
     assert [item["id"] for item in results] == [2, 1]
     assert results[0]["vector_rank"] == 2
@@ -167,6 +184,9 @@ def test_search_fuses_candidates_and_returns_rank_metadata(monkeypatch):
     assert results[1]["content"] == "Vector result"
     assert model.calls[0][0] == "landlord rights"
     assert len(connection.cursor_instance.executed) == 2
+    assert all("document.user_id = %s" in query for query, _ in connection.cursor_instance.executed)
+    assert connection.cursor_instance.executed[0][1][1] == 1
+    assert connection.cursor_instance.executed[1][1][1] == 1
 
 
 def test_search_uses_reranker_when_enabled(monkeypatch):
@@ -193,7 +213,7 @@ def test_search_uses_reranker_when_enabled(monkeypatch):
     reranker = FakeReranker()
     retriever = retrival.Retriever(model, reranker=reranker)
 
-    results = retriever.search("landlord", top_k=1, candidates=2)
+    results = retriever.search("landlord", user_id=1, top_k=1, candidates=2)
 
     assert reranker.query == "landlord"
     assert len(reranker.candidates) == 2
