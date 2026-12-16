@@ -2,3 +2,15 @@ docling
 psycopg[binary]
 pgvector
 sentence-transformers
+arize-phoenix
+openinference-instrumentation-groq
+opentelemetry-api
+fastapi
+uvicorn[standard]
+python-multipart
+groq
+python-dotenv
+pwdlib[argon2]
+pydantic
+PyJWT
+SQLAlchemy>=2.0

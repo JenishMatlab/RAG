@@ -1,75 +1,120 @@
-from pathlib import Path
-import os
-from fastapi import HTTPException
-import shutil
-from logging_config import setup_logging
 import logging
-from db_config import DB_CONFIG
+import shutil
+import tempfile
+from pathlib import Path
+
 import psycopg
+from fastapi import HTTPException
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from app.models.models import DocumentRecord
+from configs.database import (
+    DB_CONFIG,
+    ensure_auth_schema,
+    ensure_document_vector_schema,
+    get_db_session,
+)
+from configs.logging_config import setup_logging
+from utils.retry_utils import is_database_retryable, retry_sync
 
 setup_logging()
 logger = logging.getLogger(__name__)
 
-def _doc_directory():
-    BASE_DIR = Path(__file__).resolve().parent.parent.parent
-    DOCUMENTS_DIR = BASE_DIR / "documents"
-    return DOCUMENTS_DIR
-
-def _file_path(filename):
-    doc_directory = _doc_directory()
-    return Path(doc_directory) / filename
-
-def get_all_documents():
-    documents = []
-    if not _doc_directory().exists():
-        return {
-            "total_documents": 0,
-            "documents": []
-        }
-    for file in os.listdir(_doc_directory()):
-        documents.append(file)
+def get_all_documents(user_id: int):
+    ensure_auth_schema()
+    with get_db_session() as session:
+        documents = session.scalars(
+            select(DocumentRecord.filename)
+            .where(
+                DocumentRecord.user_id == user_id,
+                DocumentRecord.status == "ready",
+            )
+            .order_by(DocumentRecord.created_at.desc(), DocumentRecord.id.desc())
+        ).all()
     return {
         "total_documents": len(documents),
-        "documents": documents
+        "documents": list(documents),
     }
 
-def _get_extensions():
-    SUPPORTED_EXTENSIONS = {
-        ".pdf",
-    }
-    return SUPPORTED_EXTENSIONS
-
-def save_files(document):
-    _doc_directory().mkdir(parents=True, exist_ok=True)
-    file_path = _file_path(document.filename)
-    with file_path.open("wb") as buffer:
-        shutil.copyfileobj(document.file, buffer)
-    logger.info(f"Saved {document.filename}")
-
-
-def check_duplicate_files(document):
-    if document.filename in get_all_documents()["documents"]:
-        logger.error(f"File {document.filename} already exists")
-        raise HTTPException(status_code=400, detail="File already exists")
-
-def check_file_extension(document):
-    if Path(document.filename).suffix.lower() not in _get_extensions():
-        logger.error(f"File {document.filename} is not supported")
+def _validate_filename(filename):
+    if not filename or Path(filename).name != filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if len(filename) > 255:
+        raise HTTPException(status_code=400, detail="Filename is too long")
+    if Path(filename).suffix.lower() != ".pdf":
         raise HTTPException(status_code=400, detail="File type not supported")
 
-def upload_documents(document):
-    check_file_extension(document)
-    check_duplicate_files(document)
-    save_files(document)
-    return document.filename
+
+def create_document_record(filename, user_id: int):
+    _validate_filename(filename)
+    ensure_auth_schema()
+    try:
+        with get_db_session() as session:
+            record = DocumentRecord(
+                filename=filename,
+                user_id=user_id,
+                status="processing",
+            )
+            session.add(record)
+            session.commit()
+            return record
+    except IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="File already exists") from exc
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Document database is unavailable",
+        ) from exc
+
+
+def save_upload_to_temp(document):
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", suffix=Path(document.filename).suffix.lower(), delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            shutil.copyfileobj(document.file, temporary_file)
+        return temporary_path
+    except Exception:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def cleanup_temp_upload(temporary_path):
+    if temporary_path is not None:
+        Path(temporary_path).unlink(missing_ok=True)
+
+
+def mark_document_ready(document_id, user_id: int):
+    with get_db_session() as session:
+        record = session.scalar(
+            select(DocumentRecord).where(
+                DocumentRecord.id == document_id,
+                DocumentRecord.user_id == user_id,
+            )
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+        record.status = "ready"
+        session.commit()
 
 def check_db_connection():
     """Fail fast (503) if the vector database is unreachable, before saving anything."""
     import psycopg
-    from db_config import DB_CONFIG
+    from configs.database import DB_CONFIG
     try:
-        with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
-            conn.execute("SELECT 1")
+        def connect_once():
+            with psycopg.connect(**DB_CONFIG, connect_timeout=5) as conn:
+                conn.execute("SELECT 1")
+
+        retry_sync(
+            connect_once,
+            is_database_retryable,
+            "PostgreSQL connection",
+        )
     except Exception as exc:
         logger.error(f"Database not reachable: {exc}")
         raise HTTPException(
@@ -77,48 +122,35 @@ def check_db_connection():
             detail="Database is not connected. File was not uploaded.",
         )
 
-def delete_embeddings(source):
-    """Remove all stored chunks for a document. Returns number of rows deleted."""
-    with psycopg.connect(**DB_CONFIG) as conn:
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT to_regclass('document_embeddings')")
-            if cursor.fetchone()[0] is None:
-                return 0
-            cursor.execute(
-                "DELETE FROM document_embeddings WHERE source = %s",
-                (str(source),),
+def delete_document(filename, user_id: int):
+    """Delete the metadata row and let PostgreSQL cascade to its vector rows."""
+    ensure_auth_schema()
+    ensure_document_vector_schema()
+    with get_db_session() as session:
+        record = session.scalar(
+            select(DocumentRecord).where(
+                DocumentRecord.filename == filename,
+                DocumentRecord.user_id == user_id,
             )
-            return cursor.rowcount
-
-
-def delete_file(filename):
-    """Delete a file from the documents folder only (no DB changes)."""
-    # Block path traversal such as "../../etc/passwd"
-    if not filename or Path(filename).name != filename:
-        logger.error(f"Invalid filename: {filename}")
-        raise HTTPException(status_code=400, detail="Invalid filename")
-
-    file_path = _file_path(filename)
-    if not file_path.is_file():
-        logger.error(f"File {filename} not found")
-        raise HTTPException(status_code=404, detail="File not found")
-
-    file_path.unlink()
-    logger.info(f"Deleted file {filename}")
-    return file_path
-
-
-def delete_document(filename):
-    """Delete the file and its embeddings."""
-    file_path = _file_path(filename)
-    # Embeddings first; if this fails the file is kept and the call can be retried
-    deleted_chunks = delete_embeddings(file_path) if file_path.is_file() else 0
-    delete_file(filename)
-    logger.info(f"Deleted {filename} and {deleted_chunks} embedding chunks")
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+        vector_table_exists = session.scalar(
+            text("SELECT to_regclass('document_embeddings')")
+        )
+        deleted_chunks = 0
+        if vector_table_exists is not None:
+            deleted_chunks = session.scalar(
+                text(
+                    "SELECT count(*) FROM document_embeddings "
+                    "WHERE document_id = :document_id"
+                ),
+                {"document_id": record.id},
+            )
+        session.delete(record)
+        session.commit()
+    logger.info("Deleted document %s and %s vector chunks", filename, deleted_chunks)
     return {
         "message": f"{filename} deleted",
         "deleted_chunks": deleted_chunks,
     }
-
-if __name__ == "__main__":
-    print(upload_documents(get_all_documents()["documents"][2]))

@@ -1,0 +1,14 @@
+# python -m pytest --cov --cov-report=term-missing
+# python -m pytest --cov --cov-report=markdown:coverage.md
+[run]
+relative_files = True
+source =
+    .
+omit =
+    */.venv/*
+    */tests/*
+    */__pycache__/*
+
+[report]
+precision = 2
+show_missing = True

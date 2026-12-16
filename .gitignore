@@ -6,3 +6,7 @@
 .env
 /logs
 eval/results
+eval/reranker_results
+/.vscode
+.coverage
+pytest.ini
