@@ -24,15 +24,6 @@ DB_CONFIG = {
     "user": os.getenv("DB_USER") or os.getenv("POSTGRES_USER", "postgres"),
     "password": os.getenv("DB_PASSWORD") or os.getenv("POSTGRES_PASSWORD", ""),
 }
-
-def db_congif():
-    print(os.getenv("DB_HOST", "localhost"))
-    print(os.getenv("DB_PORT", "5432"))
-    print(os.getenv("DB_NAME", "postgres"))
-    print(os.getenv("DB_USER", "postgres"))
-    print(os.getenv("DB_PASSWORD", ""))
-
-
 class EmbeddingStore:
 
     def __init__(self):

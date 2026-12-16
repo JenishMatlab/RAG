@@ -6,6 +6,12 @@ from llm import generator
 from embed import EmbeddingStore
 from reranker import CrossEncoderReranker
 from dotenv import load_dotenv
+from pathlib import Path
+from configs.logging_config import setup_logging
+setup_logging()
+import logging
+
+logger = logging.getLogger(__name__)
 load_dotenv()
 
 tracer = trace.get_tracer("rag")
@@ -51,7 +57,7 @@ def generate_answer(query):
         answer_span.set_attribute("query.length_chars", len(query))
         content,metadata = retrieve_chunks(query)
         generated_answer = generator(content,query)
-        source =[item["source"] for item in metadata]
+        source =[Path(item["source"]).name for item in metadata]
         chunks_id =[item["chunk_id"] for item in metadata]
         chunks = [item["content"] for item in metadata]
         answer_span.set_attribute("answer.chunk_count", len(metadata))

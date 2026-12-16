@@ -1,6 +1,7 @@
 
 from fastapi import File
 from fastapi import FastAPI, UploadFile, Form, HTTPException
+import json
 from app.services.document_services import get_all_documents,upload_documents, \
     _file_path,delete_document,check_db_connection
 from app.services.document_processing import process_document
@@ -8,12 +9,14 @@ from app.services.generation_services import generate_answer
 import logging
 from configs.logging_config import setup_logging
 from app.observability.tracing import setup_tracing
+from opentelemetry import trace
 
 setup_logging()
 logger = logging.getLogger(__name__)
 app = FastAPI(title="RAG")
 
 tracer_provider = setup_tracing()
+tracer = trace.get_tracer("rag")
 @app.get("/")
 def home():
     return {
@@ -22,8 +25,15 @@ def home():
 
 @app.get("/documents")
 def get_documents():
-    check_db_connection()
-    return get_all_documents()
+    with tracer.start_as_current_span("rag.documents.list") as span:
+        check_db_connection()
+        response = get_all_documents()
+        span.set_attribute("documents.total_count", response["total_documents"])
+        span.set_attribute(
+            "documents.response",
+            json.dumps(response, ensure_ascii=False),
+        )
+        return response
 
 
 @app.post("/documents_upload")

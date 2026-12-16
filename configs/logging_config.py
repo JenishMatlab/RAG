@@ -24,16 +24,6 @@ def setup_logging():
     file_handler.setLevel(logging.INFO)
     file_handler.setFormatter(formatter)
 
-    # FastAPI log
-    fastapi_file_handler = RotatingFileHandler(
-        log_dir / "fastapi_log.log",
-        maxBytes=5 * 1024 * 1024,
-        backupCount=3,
-        encoding="utf-8",
-    )
-    fastapi_file_handler.setLevel(logging.INFO)
-    fastapi_file_handler.setFormatter(formatter)
-
     # Console output
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.INFO)
@@ -46,7 +36,6 @@ def setup_logging():
     # Avoid adding duplicate handlers if setup_logging() is called again
     root_logger.handlers.clear()
     root_logger.addHandler(file_handler)
-    root_logger.addHandler(fastapi_file_handler)
     root_logger.addHandler(console_handler)
 
     # Suppress verbose third-party library logs
