@@ -7,6 +7,7 @@ import psycopg
 from sentence_transformers import SentenceTransformer
 from pgvector.psycopg import register_vector
 from pgvector import Vector
+from utils.retry_utils import retry_sync, is_model_retryable, is_database_retryable
 from dotenv import load_dotenv
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
@@ -30,7 +31,11 @@ class EmbeddingStore:
 
         logger.info("Loading embedding model: %s", MODEL_NAME)
 
-        self.model = SentenceTransformer(MODEL_NAME)
+        self.model = retry_sync(
+            lambda: SentenceTransformer(MODEL_NAME),
+            is_model_retryable,
+            "Embedding model loading",
+        )
 
         self.dimension = self.model.get_sentence_embedding_dimension()
 
@@ -54,11 +59,15 @@ class EmbeddingStore:
             # Generate embeddings
             with tracer.start_as_current_span("rag.embedding.encode") as embedding_span:
                 embedding_start = time.perf_counter()
-                embeddings = self.model.encode(
-                    texts,
-                    convert_to_numpy=True,
-                    normalize_embeddings=True,
-                    show_progress_bar=False
+                embeddings = retry_sync(
+                    lambda: self.model.encode(
+                        texts,
+                        convert_to_numpy=True,
+                        normalize_embeddings=True,
+                        show_progress_bar=False,
+                    ),
+                    is_model_retryable,
+                    "Embedding inference",
                 )
                 embedding_latency = time.perf_counter() - embedding_start
                 embedding_span.set_attribute("embedding.chunk_count", len(texts))
@@ -95,61 +104,62 @@ class EmbeddingStore:
             storage_span = tracer.start_span("rag.embedding.persist")
 
             try:
-                with psycopg.connect(**DB_CONFIG) as conn:
-                    with conn.cursor() as cursor:
-                        cursor.execute(
-                            """
-                            CREATE EXTENSION IF NOT EXISTS vector;
-                            """
-                        )
+                def persist_once():
+                    with psycopg.connect(**DB_CONFIG) as conn:
+                        with conn.cursor() as cursor:
+                            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector;")
 
-                    register_vector(conn)
+                        register_vector(conn)
 
-                    with conn.cursor() as cursor:
-                        cursor.execute(
-                            f"""
-                            CREATE TABLE IF NOT EXISTS document_embeddings (
-                                id BIGSERIAL PRIMARY KEY,
-                                chunk_id INTEGER NOT NULL,
-                                source VARCHAR(500),
-                                content TEXT NOT NULL,
-                                page_start INTEGER,
-                                page_end INTEGER,
-                                embedding VECTOR({self.dimension}) NOT NULL,
-                                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                            );
-                            """
-                        )
-                        cursor.execute(
-                            """
-                            ALTER TABLE document_embeddings
-                            ADD COLUMN IF NOT EXISTS page_start INTEGER,
-                            ADD COLUMN IF NOT EXISTS page_end INTEGER;
-                            """
-                        )
-
-                        records = [
-                            (
-                                chunk["chunk_id"],
-                                source,
-                                chunk["text"],
-                                chunk.get("page_start"),
-                                chunk.get("page_end"),
-                                Vector(embedding.tolist())
+                        with conn.cursor() as cursor:
+                            cursor.execute(
+                                f"""
+                                CREATE TABLE IF NOT EXISTS document_embeddings (
+                                    id BIGSERIAL PRIMARY KEY,
+                                    chunk_id INTEGER NOT NULL,
+                                    source VARCHAR(500),
+                                    content TEXT NOT NULL,
+                                    page_start INTEGER,
+                                    page_end INTEGER,
+                                    embedding VECTOR({self.dimension}) NOT NULL,
+                                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                                );
+                                """
                             )
-                            for chunk, embedding in zip(chunks, embeddings)
-                        ]
+                            cursor.execute(
+                                """
+                                ALTER TABLE document_embeddings 
+                                ADD COLUMN IF NOT EXISTS page_start INTEGER,
+                                ADD COLUMN IF NOT EXISTS page_end INTEGER;
+                                """
+                            )
 
-                        cursor.executemany(
-                            """
-                            INSERT INTO document_embeddings
-                            (chunk_id, source, content, page_start, page_end, embedding)
-                            VALUES (%s, %s, %s, %s, %s, %s)
-                            """,
-                            records
-                        )
+                            records = [
+                                (
+                                    chunk["chunk_id"],
+                                    source,
+                                    chunk["text"],
+                                    chunk.get("page_start"),
+                                    chunk.get("page_end"),
+                                    Vector(embedding.tolist()),
+                                )
+                                for chunk, embedding in zip(chunks, embeddings)
+                            ]
 
-                    # Commit handled by connection context
+                            cursor.executemany(
+                                """
+                                INSERT INTO document_embeddings
+                                (chunk_id, source, content, page_start, page_end, embedding)
+                                VALUES (%s, %s, %s, %s, %s, %s)
+                                """,
+                                records,
+                            )
+
+                retry_sync(
+                    persist_once,
+                    is_database_retryable,
+                    "PostgreSQL embedding persistence",
+                )
 
                 db_latency = time.perf_counter() - db_start
                 storage_span.set_attribute("storage.record_count", len(chunks))

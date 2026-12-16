@@ -106,21 +106,19 @@ async def test_generate_answer_accepts_form_query_and_returns_answer_and_sources
     monkeypatch.setattr(
         router,
         "generate_answer",
-        lambda query: (
-            "The notice period is 30 days.",
-            ["lease.pdf", "policy.pdf"],
-            [12, 28],
-            ["A 30-day notice is required.", "Policies require written notice."],
+        lambda query: router.AnswerResponse(
+            Answer="The notice period is 30 days.",
+            Source=["lease.pdf", "policy.pdf"],
         ),
     )
 
     response = await client.post("/generate_answer", data={"query": "What is the notice period?"})
 
     assert response.status_code == 200
-    assert response.json() == [
-        "The notice period is 30 days.",
-        ["lease.pdf", "policy.pdf"],
-    ]
+    assert response.json() == {
+        "Answer": "The notice period is 30 days.",
+        "Source": ["lease.pdf", "policy.pdf"],
+    }
 
 
 async def test_generate_answer_requires_query(client):

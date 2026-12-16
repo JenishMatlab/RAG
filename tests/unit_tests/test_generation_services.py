@@ -56,16 +56,13 @@ def test_generate_answer_returns_answer_and_aligned_sources(monkeypatch):
     services = load_services(monkeypatch)
     metadata = [
         {"source": "one.pdf", "chunk_id": 4, "content": "First"},
-        {"source": "two.pdf", "chunk_id": 9, "content": "Second"},
+        {"source": "one.pdf", "chunk_id": 9, "content": "Second"},
     ]
     monkeypatch.setattr(services, "retrieve_chunks", lambda query: (["First", "Second"], metadata))
     monkeypatch.setattr(services, "generator", lambda content, query: "Answer")
 
     result = services.generate_answer("question")
 
-    assert result == (
-        "Answer",
-        ["one.pdf", "two.pdf"],
-        [4, 9],
-        ["First", "Second"],
-    )
+    assert result.Answer == "Answer"
+    assert result.Source == ["one.pdf"]
+

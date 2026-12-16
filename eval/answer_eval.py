@@ -11,7 +11,7 @@ Parallelism and rate limits
 Groq limits are per model, so the generator and the judge each get their own limiter
 (sliding 60 s window for tokens and requests, kept at 80% of the limit). Workers wait for
 budget instead of hitting 429. The judge's token limit is read from Groq's response
-headers after the first call. 429 responses honour `retry-after` and pause all workers.
+headers after the first call. Retries use a fixed 5-second delay, with 5 maximum attempts.
 Judge results are cached in eval/results/judge_cache.json, so re-running (for example with
 different thresholds) costs no judge tokens.
 
@@ -36,7 +36,6 @@ import csv
 import hashlib
 import json
 import os
-import random
 import re
 import sys
 import threading
@@ -44,7 +43,6 @@ import time
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -174,14 +172,6 @@ def format_context_chunk(chunk):
     return f"Source: {source}\nPage: {page}\nContent:\n{content}"
 
 
-def _retry_after(exc):
-    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
-    try:
-        return float(headers.get("retry-after"))
-    except (TypeError, ValueError):
-        return None
-
-
 def _handle_failure(exc, attempt, limiter, label):
     """Decide whether to retry after a failed API call. Returns after waiting, or raises."""
     status = getattr(exc, "status_code", None)
@@ -191,9 +181,9 @@ def _handle_failure(exc, attempt, limiter, label):
     retryable = (status == 429 or (status or 0) >= 500
                  or "connection" in type(exc).__name__.lower()
                  or "timeout" in type(exc).__name__.lower())
-    if not retryable or attempt >= 5:
+    if not retryable or attempt >= 4:
         raise RuntimeError(f"{label} call failed: {type(exc).__name__}: {str(exc)[:300]}")
-    wait = _retry_after(exc) or min(60.0, 2 ** (attempt + 1) + random.random())
+    wait = 5.0
     log(f"   {label}: {type(exc).__name__} (status {status}), waiting {wait:.1f}s then retrying")
     if status == 429:
         limiter.pause(wait)          # every worker of this model waits
@@ -234,7 +224,7 @@ def generate_answer(rec, gen, limiter):
     """Call your llm.generator for one question, rate limited, with retries."""
     context = [format_context_chunk(c) for c in rec["retrieved_chunks"]]
     estimate = est_tokens(gen["system_prompt"], rec["question"], *context) + GEN_OUT_EST
-    for attempt in range(6):
+    for attempt in range(5):
         limiter.acquire(estimate)
         try:
             return gen["fn"](context, rec["question"])
@@ -242,6 +232,7 @@ def generate_answer(rec, gen, limiter):
             raise
         except Exception as exc:
             _handle_failure(exc, attempt, limiter, "generator")
+    return None
 
 
 # --------------------------------------------------------------------------------------
@@ -406,7 +397,7 @@ def call_judge(ctx, system, user):
     """Rate-limited judge call with retries. Returns raw text."""
     limiter = ctx["judge_limiter"]
     estimate = est_tokens(system, user) + int(JUDGE_OUT_EST)
-    for attempt in range(6):
+    for attempt in range(5):
         event = limiter.acquire(estimate)
         try:
             text, tokens, headers = _groq_chat(ctx["judge_client"], ctx["judge_model"], ctx["judge_effort"],
@@ -433,7 +424,7 @@ def parse_json(text):
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", text, re.DOTALL)
+        match = re.search(r"\{.*}", text, re.DOTALL)
         if not match:
             raise
         return json.loads(match.group(0))
@@ -687,9 +678,9 @@ def main():
                   judge_tok / (args.judge_tpm * ctx["judge_limiter"].safety))
     log("\nPlan")
     log(f"  generator : {os.environ.get('GROQ_MODEL_NAME', '(llm.py)')}   calls {n_gen:>3}   ~{gen_tok:,} tokens"
-        f"   ({gen_tok / args.gen_tpd:.0%} of {args.gen_tpd:,}/day)")
+        f"   ({gen_tok / args.gen_tpd} of {args.gen_tpd:,}/day)")
     log(f"  judge     : {judge_model}   calls {n_judge:>3}   ~{judge_tok:,} tokens"
-        f"   ({judge_tok / args.judge_tpd:.0%} of {args.judge_tpd:,}/day)")
+        f"   ({judge_tok / args.judge_tpd} of {args.judge_tpd:,}/day)")
     log(f"  workers {args.workers}, at least ~{minutes:.1f} min at the token limits "
         f"(the real judge limit is read from Groq's headers after the first call)")
     if (n_gen or n_judge) and not args.yes and sys.stdin.isatty():
@@ -745,7 +736,7 @@ def main():
             done["n"] += 1
             done["cache_hits"] += from_cache
             n = done["n"]
-        log(f"[{n}/{len(questions)}] {q['id']} {scores['verdict']:<17} sim {fmt(scores['similarity'])}"
+        log(f"[{n}/{len(questions)}] {q['id']} {scores['verdict']} sim {fmt(scores['similarity'])}"
             f"  (generate {t_gen:.1f}s, total {time.monotonic() - t0:.1f}s{', judge cached' if from_cache else ''})")
 
         row = {"id": q["id"], "source": q["source"], "difficulty": q.get("difficulty", ""),

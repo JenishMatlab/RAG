@@ -29,6 +29,34 @@ def test_process_document_loads_chunks_and_stores_them(monkeypatch, tmp_path):
     assert observed["stored"] == (chunks, str(document))
 
 
+def test_process_document_retries_transient_document_load(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("RETRY_DELAY_SECONDS", "0")
+    calls = 0
+
+    def flaky_load(path, page_markers):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("temporary file read failure")
+        return "Document text"
+
+    monkeypatch.setattr(document_processing, "load_document", flaky_load)
+    monkeypatch.setattr(document_processing, "clean_text", lambda text: text)
+    monkeypatch.setattr(document_processing, "chunk_document", lambda text: [{"chunk_id": 1, "text": text}])
+
+    class FakeEmbeddingStore:
+        def store_chunks(self, chunks, source):
+            pass
+
+    monkeypatch.setattr(document_processing, "EmbeddingStore", FakeEmbeddingStore)
+
+    result = document_processing.process_document(tmp_path / "sample.pdf")
+
+    assert result == "Embedding Processed"
+    assert calls == 2
+
+
 def test_process_document_rejects_documents_with_no_chunks(monkeypatch, tmp_path):
     monkeypatch.setattr(document_processing, "load_document", lambda path, page_markers: "empty")
     monkeypatch.setattr(document_processing, "clean_text", lambda text: text)

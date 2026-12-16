@@ -1,5 +1,6 @@
 import json
 import time
+from pydantic import BaseModel
 from opentelemetry import trace
 from retrival import Retriever
 from llm import generator
@@ -15,6 +16,15 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 tracer = trace.get_tracer("rag")
+
+
+class AnswerResponse(BaseModel):
+    Answer: str
+    Source: list[str]
+
+    class Config:
+        populate_by_name = True
+
 
 def retrieve_chunks(query):
     with tracer.start_as_current_span("rag.retrieval") as retrieval_span:
@@ -67,4 +77,7 @@ def generate_answer(query):
             "answer.total_latency_seconds",
             round(time.perf_counter() - answer_start, 2),
         )
-        return generated_answer,source,chunks_id,chunks
+        return AnswerResponse(
+            Answer=generated_answer,
+            Source=list(dict.fromkeys(source)),
+        )
