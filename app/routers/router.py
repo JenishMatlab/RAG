@@ -1,5 +1,3 @@
-
-import json
 import logging
 from datetime import timedelta
 from typing import Annotated
@@ -22,14 +20,15 @@ from app.services.document_services import (
     cleanup_temp_upload,
     create_document_record,
     delete_document,
-    get_all_documents,
     mark_document_ready,
     save_upload_to_temp,
 )
+from app.schemas.answer_schema import AnswerResponse
 from app.services.document_processing import process_document
-from app.services.generation_services import AnswerResponse, generate_answer
 from configs.logging_config import setup_logging
 from configs.auth_config import ChatHistoryEntry, Token, User, UserCreate, UserInDB
+from app.services.tool_services import handle_query
+from app.schemas.router_schema import QueryRequest
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -59,19 +58,19 @@ async def read_users_me(
         full_name=current_user.full_name,
         disabled=current_user.disabled,
     )
-@app.get("/documents")
-def get_documents(
-    current_user: Annotated[UserInDB, Depends(get_current_active_user)],
-):
-    with tracer.start_as_current_span("rag.documents.list") as span:
-        check_db_connection()
-        response = get_all_documents(current_user.id)
-        span.set_attribute("documents.total_count", response["total_documents"])
-        span.set_attribute(
-            "documents.response",
-            json.dumps(response, ensure_ascii=False),
-        )
-        return response
+# @app.get("/documents")
+# def get_documents(
+#     current_user: Annotated[UserInDB, Depends(get_current_active_user)],
+# ):
+#     with tracer.start_as_current_span("rag.documents.list") as span:
+#         check_db_connection()
+#         response = get_all_documents(current_user.id)
+#         span.set_attribute("documents.total_count", response["total_documents"])
+#         span.set_attribute(
+#             "documents.response",
+#             json.dumps(response, ensure_ascii=False),
+#         )
+#         return response
 
 @app.post("/users/register", response_model=User, status_code=status.HTTP_201_CREATED)
 def register_user(user_data: UserCreate):
@@ -154,3 +153,7 @@ async def login_for_access_token(
     )
     return Token(access_token=access_token, token_type="bearer")
 
+@app.post("/query")
+def query_documents(request: QueryRequest, current_user: Annotated[UserInDB, Depends(get_current_active_user)]):
+    result = handle_query(request.question,current_user.id)
+    return result

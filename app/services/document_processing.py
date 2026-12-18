@@ -2,9 +2,9 @@ import time
 from pathlib import Path
 from opentelemetry import trace
 
-from doc_loader import load_document,clean_text
-from chunking import chunk_document
-from embed import EmbeddingStore
+from components.doc_loader import load_document,clean_text
+from components.chunking import chunk_document
+from components.embed import EmbeddingStore
 from configs.logging_config import setup_logging
 import logging
 from utils.retry_utils import retry_sync, is_model_retryable

@@ -7,7 +7,7 @@ from pgvector.psycopg import register_vector
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from configs.database import DB_CONFIG, ensure_auth_schema, ensure_retrieval_schema
-from reranker import CrossEncoderReranker
+from components.reranker import CrossEncoderReranker
 from utils.retry_utils import retry_sync, is_model_retryable, is_database_retryable
 
 logger = logging.getLogger(__name__)
