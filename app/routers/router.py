@@ -119,13 +119,13 @@ def upload_document(
     return "Embeddings are successfully stored"
 
 
-@app.post("/generate_answer", response_model=AnswerResponse)
-def answer(
-    current_user: Annotated[UserInDB, Depends(get_current_active_user)],
-    query: str = Form(...),
-):
-    check_db_connection()
-    return generate_answer(query=query, user_id=current_user.id)
+# @app.post("/generate_answer", response_model=AnswerResponse)
+# def answer(
+#     current_user: Annotated[UserInDB, Depends(get_current_active_user)],
+#     query: str = Form(...),
+# ):
+#     check_db_connection()
+#     return generate_answer(query=query, user_id=current_user.id)
 
 @app.delete("/documents_delete/{filename}")
 def remove_document(
