@@ -2,10 +2,10 @@ import json
 import time
 from pydantic import BaseModel
 from opentelemetry import trace
-from retrival import Retriever
-from llm import generator
-from embed import EmbeddingStore
-from reranker import CrossEncoderReranker
+from components.retrival import Retriever
+from components.llm import generator
+from components.embed import EmbeddingStore
+from components.reranker import CrossEncoderReranker
 from dotenv import load_dotenv
 from pathlib import Path
 from configs.logging_config import setup_logging
@@ -19,12 +19,6 @@ load_dotenv()
 tracer = trace.get_tracer("rag")
 
 
-class AnswerResponse(BaseModel):
-    Answer: str
-    Source: list[str]
-
-    class Config:
-        populate_by_name = True
 
 
 def retrieve_chunks(query, user_id):

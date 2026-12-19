@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from opentelemetry import trace
-from prompt_templates import load_system_prompt
+from utils.prompt_templates import load_system_prompt
 import logging
 from configs.logging_config import setup_logging
 from utils.retry_utils import RetryExhausted, retry_sync, is_groq_retryable
